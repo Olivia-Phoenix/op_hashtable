@@ -36,41 +36,6 @@ expensive modulo operations.
 - Projects requiring a fast, reliable hash table without bloat.
 - Systems needing minimal memory overhead for large datasets.
 
----
-
-### **API Example**
-```c
-#include <string.h>
-#include <stdio.h>
-
-#define OP_HASHMAP_IMPLEMENTATION 1
-#include "op_hashmap.h"
-
-int main() {
-    void *map;
-    map = op_hashmap_init();
-
-    // Insertion
-    int key = 42;
-    const char *value = "hello";
-    op_hashmap_set(map, &key, sizeof(int), value, strlen(value));
-
-    // Lookup
-    const char *val = op_hashmap_get(map, &key, sizeof(int));
-    if (val) printf("Value: %s\n", val);
-
-    // Iteration (using user-defined callback)
-    op_hashmap_foreach(map, [](void *key, void *value, void *udata) {
-        printf("Key: %d, Value: %s\n", *(int*)key, *(char**)value);
-    }, NULL);
-
-    // Cleanup
-    op_hashmap_free(&map);
-    return 0;
-}
-```
-
----
 
 ### **License**
 This project is licensed under the **BSD 3-Clause License**, ensuring freedom to use, modify, and distribute while
@@ -101,18 +66,6 @@ LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON A
 CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
-
----
-
-### **GitHub Structure**
-- **Repository**: `olivia-phoenix/op_hashmap`
-- **README**: Includes this summary, usage examples, build instructions, and license snippet.
-- **Files**:
-  - `op_hashmap.h`: Header file with the complete implementation.
-  - `tests/op_hashmap_test.c`: Unit tests (e.g., stress testing, edge cases).
-  - `.gitignore`: Standard C project ignores (e.g., build artifacts, IDE files).
-
----
 
 ### **Why This Matters**
 - **Reduced Fragmentation**: Self-growing avoids fragmented memory allocations.
