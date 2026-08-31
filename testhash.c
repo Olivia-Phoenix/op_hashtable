@@ -18,98 +18,100 @@ int main(void) {
 	size_t valsize;
 	char *outstr;
 
-	uint64_t crc;
-	for (int i=0; i<75; i++) {
+	uint64_t hash;
+	for (int i=0; i<150; i++) {
 		snprintf(keybuffer, 25, "Key %i", i);
-		crc = crc_64_ecma_s((unsigned char *)keybuffer, &keylen);
-		if ((crc & 0x0f)==2) printf("%s\n", keybuffer);
-	}	
+		hash = op_hashtable_internal_fnv1a_s((unsigned char *)keybuffer, &keylen);
+		if ((hash & 0x0f)==2) printf("%s\n", keybuffer);
+	}
 
-	hashtable = hashtable_new();
 
-	hashtable_diag_dump(hashtable);
+	hashtable = op_hashtable_create();
 
-	hashtable_add_s(hashtable, "Key 17", "Value 17", 9);
-	hashtable_add_s(hashtable, "Key 26", "Value 26", 9);
-	hashtable_add_s(hashtable, "Key 38", "Value 38", 9);
-	hashtable_add_s(hashtable, "Key 42", "Value 42", 9);
-	
-	hashtable_diag_dump(hashtable);
-	
-	printf("%s \n", (char *)hashtable_get_key_s(hashtable, "Key 17", NULL));
-	printf("%s \n", (char *)hashtable_get_key_s(hashtable, "Key 26", NULL));
-	printf("%s \n", (char *)hashtable_get_key_s(hashtable, "Key 38", NULL));
-	printf("%s \n", (char *)hashtable_get_key_s(hashtable, "Key 42", NULL));
-	puts("");
-	
-	hashtable_del_s(hashtable, "Key 38");
-	
-	printf("%s \n", (char *)hashtable_get_key_s(hashtable, "Key 17", NULL));
-	printf("%s \n", (char *)hashtable_get_key_s(hashtable, "Key 26", NULL));
-	printf("%s \n", (char *)hashtable_get_key_s(hashtable, "Key 38", NULL));
-	printf("%s \n", (char *)hashtable_get_key_s(hashtable, "Key 42", NULL));
-	puts("");
-	
-	hashtable_del_s(hashtable, "Key 26");
-	
-	printf("%s \n", (char *)hashtable_get_key_s(hashtable, "Key 17", NULL));
-	printf("%s \n", (char *)hashtable_get_key_s(hashtable, "Key 26", NULL));
-	printf("%s \n", (char *)hashtable_get_key_s(hashtable, "Key 38", NULL));
-	printf("%s \n", (char *)hashtable_get_key_s(hashtable, "Key 42", NULL));
-	puts("");
-	
-	hashtable_del_s(hashtable, "Key 17");
-	
-	printf("%s \n", (char *)hashtable_get_key_s(hashtable, "Key 17", NULL));
-	printf("%s \n", (char *)hashtable_get_key_s(hashtable, "Key 26", NULL));
-	printf("%s \n", (char *)hashtable_get_key_s(hashtable, "Key 38", NULL));
-	printf("%s \n", (char *)hashtable_get_key_s(hashtable, "Key 42", NULL));
+	op_hashtable_internal_diag_dump(hashtable);
 	puts("");
 
-	hashtable_diag_dump(hashtable);
-
+	op_hashtable_add_s(hashtable, "Key 19", "Value 19", 9);
+	op_hashtable_add_s(hashtable, "Key 24", "Value 24", 9);
+	op_hashtable_add_s(hashtable, "Key 33", "Value 33", 9);
+	op_hashtable_add_s(hashtable, "Key 46", "Value 46", 9);
 	
-	hashtable_del_s(hashtable, "Key 42");
-	
-	printf("%s \n", (char *)hashtable_get_key_s(hashtable, "Key 17", NULL));
-	printf("%s \n", (char *)hashtable_get_key_s(hashtable, "Key 26", NULL));
-	printf("%s \n", (char *)hashtable_get_key_s(hashtable, "Key 38", NULL));
-	printf("%s \n", (char *)hashtable_get_key_s(hashtable, "Key 42", NULL));
+	op_hashtable_internal_diag_dump(hashtable);
 	puts("");
 	
-	hashtable_diag_dump(hashtable);
+	printf("%s \n", (char *)op_hashtable_get_key_s(hashtable, "Key 19", NULL));
+	printf("%s \n", (char *)op_hashtable_get_key_s(hashtable, "Key 24", NULL));
+	printf("%s \n", (char *)op_hashtable_get_key_s(hashtable, "Key 33", NULL));
+	printf("%s \n", (char *)op_hashtable_get_key_s(hashtable, "Key 46", NULL));
+	puts("");
+	
+	op_hashtable_del_s(hashtable, "Key 33");
+	
+	printf("%s \n", (char *)op_hashtable_get_key_s(hashtable, "Key 19", NULL));
+	printf("%s \n", (char *)op_hashtable_get_key_s(hashtable, "Key 24", NULL));
+	printf("%s \n", (char *)op_hashtable_get_key_s(hashtable, "Key 33", NULL));
+	printf("%s \n", (char *)op_hashtable_get_key_s(hashtable, "Key 46", NULL));
+	puts("");
+	
+	op_hashtable_del_s(hashtable, "Key 24");
+	
+	printf("%s \n", (char *)op_hashtable_get_key_s(hashtable, "Key 19", NULL));
+	printf("%s \n", (char *)op_hashtable_get_key_s(hashtable, "Key 24", NULL));
+	printf("%s \n", (char *)op_hashtable_get_key_s(hashtable, "Key 33", NULL));
+	printf("%s \n", (char *)op_hashtable_get_key_s(hashtable, "Key 46", NULL));
+	puts("");
+	
+	op_hashtable_del_s(hashtable, "Key 19");
+	
+	printf("%s \n", (char *)op_hashtable_get_key_s(hashtable, "Key 19", NULL));
+	printf("%s \n", (char *)op_hashtable_get_key_s(hashtable, "Key 24", NULL));
+	printf("%s \n", (char *)op_hashtable_get_key_s(hashtable, "Key 33", NULL));
+	printf("%s \n", (char *)op_hashtable_get_key_s(hashtable, "Key 46", NULL));
+	puts("");
+
+	op_hashtable_internal_diag_dump(hashtable);
+
+	op_hashtable_del_s(hashtable, "Key 46");
+	
+	printf("%s \n", (char *)op_hashtable_get_key_s(hashtable, "Key 19", NULL));
+	printf("%s \n", (char *)op_hashtable_get_key_s(hashtable, "Key 24", NULL));
+	printf("%s \n", (char *)op_hashtable_get_key_s(hashtable, "Key 33", NULL));
+	printf("%s \n", (char *)op_hashtable_get_key_s(hashtable, "Key 46", NULL));
+	puts("");
+	
+	op_hashtable_internal_diag_dump(hashtable);
 
 	for (size_t i=0; i<75; i++) {
 		snprintf(keybuffer, 25, "Key %zu", i);
 		valsize = snprintf(valbuffer, 25, "Value %zu", i);
 		valsize++;
-		rv = hashtable_add_s(hashtable, keybuffer, valbuffer, valsize);
+		rv = op_hashtable_add_s(hashtable, keybuffer, valbuffer, valsize);
 		printf("%i\n", rv);
 	}
 
-	hashtable_diag_dump(hashtable);
+	op_hashtable_internal_diag_dump(hashtable);
 	
 	for (size_t i=0; i<75; i++) {
 		snprintf(keybuffer, 25, "Key %zu", i);
-		outstr = (char *)hashtable_get_key_s(hashtable, keybuffer, &valsize);
+		outstr = (char *)op_hashtable_get_key_s(hashtable, keybuffer, &valsize);
 		printf("%s %s %zu\n",keybuffer, outstr, valsize);
 	}
 	
-	hashtable_diag_dump(hashtable);
+	op_hashtable_internal_diag_dump(hashtable);
 
 	for (size_t i=0; i<75; i++) {
 		snprintf(keybuffer, 25, "Key %zu", i);
-		rv = hashtable_del_s(hashtable, keybuffer);
+		rv = op_hashtable_del_s(hashtable, keybuffer);
 		printf("%s %i\n",keybuffer, rv);
 	}
 
-	hashtable_diag_dump(hashtable);
+	op_hashtable_internal_diag_dump(hashtable);
 
-	rv = hashtable_destroy(hashtable);
-	printf("%i\n", rv);
-
+	op_hashtable_destroy(hashtable);
+	
+/*
 //-------------------------------------
-	hashtable = hashtable_new();
+	hashtable = op_hashtable_create();
 
 	hashtable_add_s(hashtable, "Key 17", "Value 17", 9);
 	hashtable_add_s(hashtable, "Key 26", "Value 26", 9);
@@ -136,7 +138,7 @@ int main(void) {
 
 	rv = hashtable_destroy(hashtable);
 	printf("%i\n", rv);
-	
+*/	
 }
 
 int test_callback_k0(void *passthrough, void *keyv, size_t keylen) {

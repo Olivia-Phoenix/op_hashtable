@@ -5,40 +5,31 @@
 #include <stddef.h>
 #include <stdio.h>
 
-#include "gentab64.inc"
-
-uint64_t crc_64_ecma(const unsigned char *input_str, size_t length) {
-  uint64_t crc = 0;
-	size_t offset = 0;
-
-	if (input_str==NULL) {
-		return crc;
-	}
-  for (offset = 0; offset < length; offset++) {
-    crc = (crc << 8) ^ crc_tab64[ ((crc >> 56) ^ (uint64_t) input_str[offset]) & 0x00000000000000FFull ];
+uint64_t op_hashtable_internal_fnv1a(const unsigned char *input_str, size_t length) {
+	uint64_t crc = op_hash_offset_basis;
+	
+	for (uint64_t offset = 0; offset < length; offset++) {
+		crc = crc ^ (uint64_t)input_str[offset];
+		crc = crc * op_hash_fnv_prime;
 	}
 	return crc;
 }
 
-uint64_t crc_64_ecma_s(const unsigned char *input_str, size_t *length) {
-  uint64_t crc = 0;
-	size_t offset=0;
-
-	if (input_str==NULL) {
-		return crc;
+uint64_t op_hashtable_internal_fnv1a_s(const unsigned char *input_str, size_t *length) {
+	uint64_t crc = op_hash_offset_basis;
+	uint64_t offset;
+	
+	for (offset = 0; input_str[offset] != 0; offset++) {
+		crc = crc ^ (uint64_t)input_str[offset];
+		crc = crc * op_hash_fnv_prime;
 	}
-	do {
-    crc = (crc << 8) ^ crc_tab64[ ((crc >> 56) ^ (uint64_t) input_str[offset]) & 0x00000000000000FFull ];
-		if (input_str[offset] == 0) break;
-		offset++;
-	} while (1);
 	*length = offset+1;
 	return crc;
 }
 
-void *hashtable_new(void) {
-  hasht_base *htbase;
-  htbase = (hasht_base *) calloc(1,sizeof(hasht_base));
+void *op_hashtable_create(void) {
+  op_hasht_base *htbase;
+  htbase = (op_hasht_base *) calloc(1,sizeof(op_hasht_base));
   if (htbase == NULL) {
     return NULL;
   }
@@ -48,8 +39,8 @@ void *hashtable_new(void) {
   htbase->maxextended = 4; //Number of collision table entries
 
   size_t allocsize = htbase->maxentries+htbase->maxextended;
-  hasht_node* nodetable;
-  nodetable = (hasht_node *) calloc(allocsize,sizeof(hasht_node));
+  op_hasht_node* nodetable;
+  nodetable = (op_hasht_node *) calloc(allocsize,sizeof(op_hasht_node));
   if (!nodetable) {
     return NULL;
   }
@@ -58,8 +49,8 @@ void *hashtable_new(void) {
   return (void *) htbase;
 }
 
-int hashtable_destroy(void *htable) {
-  hasht_base *htbase = (hasht_base *) htable;
+void op_hashtable_destroy(void *htable) {
+  op_hasht_base *htbase = (op_hasht_base *) htable;
   for (size_t i=0; i<(htbase->maxentries+htbase->maxextended); i++) {
     if (htbase->entries[i].key != NULL) {
       free(htbase->entries[i].key);
@@ -67,11 +58,10 @@ int hashtable_destroy(void *htable) {
   }
   free(htbase->entries);
   free(htbase);
-  return 0;
 }
 
-void hashtable_diag_dump(void *htable) {
-  hasht_base *htbase = (hasht_base *)htable;
+void op_hashtable_internal_diag_dump(void *htable) {
+  op_hasht_base *htbase = (op_hasht_base *)htable;
   printf("numentries: %lld\n", htbase->numentries);
   printf("maxentries: %lld\n", htbase->maxentries);
   printf("numextended: %lld\n", htbase->numextended);
@@ -79,37 +69,37 @@ void hashtable_diag_dump(void *htable) {
   printf("entries_mask: %llB\n", htbase->entries_mask);
 }
 
-size_t hashtable_entry_count(void *htable) {
-  hasht_base *htbase = (hasht_base *)htable;
+size_t op_hashtable_entry_count(void *htable) {
+  op_hasht_base *htbase = (op_hasht_base *)htable;
   return htbase->numentries;
 }
 
-int hashtable_add_s(void *hashtable, void* key, void* value, size_t valuelen) {
-  hasht_base* htbase = (hasht_base *) hashtable;
+int op_hashtable_add_s(void *hashtable, void* key, void* value, size_t valuelen) {
+  op_hasht_base* htbase = (op_hasht_base *) hashtable;
   unsigned char *uckey = (unsigned char *) key;
   unsigned char *ucvalue = (unsigned char *) value;
   size_t keylen = 0;
-  uint64_t keyhash = crc_64_ecma_s(uckey, &keylen);
+  uint64_t keyhash = op_hashtable_internal_fnv1a_s(uckey, &keylen);
 
-  return hashtable_add_internal(htbase, uckey, keylen, ucvalue, valuelen, keyhash);
+  return op_hashtable_add_internal(htbase, uckey, keylen, ucvalue, valuelen, keyhash);
 }
 
-int hashtable_add_b(void *htable, void* key, size_t keylen, void* value,
+int op_hashtable_add_b(void *htable, void* key, size_t keylen, void* value,
    size_t valuelen) {
 
   unsigned char *uckey = (unsigned char *) key;
   unsigned char *ucvalue = (unsigned char *) value;
-  uint64_t keyhash = crc_64_ecma(uckey, keylen); //Hash the key
-  hasht_base* htbase = (hasht_base *) htable;
+  uint64_t keyhash = op_hashtable_internal_fnv1a(uckey, keylen); //Hash the key
+  op_hasht_base* htbase = (op_hasht_base *) htable;
 
-  return hashtable_add_internal(htbase, uckey, keylen, ucvalue, valuelen, keyhash);
+  return op_hashtable_add_internal(htbase, uckey, keylen, ucvalue, valuelen, keyhash);
 }
 
 
-int hashtable_add_internal(hasht_base* htbase, const unsigned char* key,
+int op_hashtable_add_internal(op_hasht_base* htbase, const unsigned char* key,
    size_t keylen, const unsigned char* value, size_t valuelen, uint64_t keyhash) {
 
-  hasht_node *target = hashtable_allocate_empty(htbase, keyhash, key, keylen);
+  op_hasht_node *target = op_hashtable_internal_allocate_empty(htbase, keyhash, key, keylen);
   if (target == NULL) { //and allocate an entry. On collision, overwrite exact matches
     //printf("could not find entry\n");
     return -1;
@@ -130,13 +120,13 @@ int hashtable_add_internal(hasht_base* htbase, const unsigned char* key,
   return 0;
 }
 
-hasht_node *hashtable_allocate_empty(hasht_base *htbase, uint64_t keyhash,
+op_hasht_node *op_hashtable_internal_allocate_empty(op_hasht_base *htbase, uint64_t keyhash,
     const unsigned char*key, size_t keylen) {
 
   uint64_t shorthash = keyhash & htbase->entries_mask;
 
   //Handle best case - there is a free entry in the table at the hash index
-  hasht_node *candidate = &htbase->entries[shorthash];
+  op_hasht_node *candidate = &htbase->entries[shorthash];
   if (candidate->key==NULL) { //If entry is empty
     htbase->numentries++; //Increment number of filled entries
     candidate->next = NULL;
@@ -146,9 +136,9 @@ hasht_node *hashtable_allocate_empty(hasht_base *htbase, uint64_t keyhash,
 
   //Handle table collision - test for entry equality.
   //If equal - handle overwrite of value
-  hasht_node *prev = NULL;
+  op_hasht_node *prev = NULL;
   while (candidate) { //this is a loop to follow the chain of next pointers
-    if (hashtable_check_eq(candidate, keyhash, key, keylen)) { //If equal
+    if (op_hashtable_internal_check_eq(candidate, keyhash, key, keylen)) { //If equal
       //fputs("=", stdout);
       free(candidate->key); //Free the key/value pair
       return candidate; //and return this entry to be reused
@@ -161,10 +151,10 @@ hasht_node *hashtable_allocate_empty(hasht_base *htbase, uint64_t keyhash,
 
   //We need to add an entry to the collision table
   if (htbase->numextended == htbase->maxextended) { //Is there room?
-    if (hashtable_rehash(htbase) < 0) { //If not, rehash the table
+    if (op_hashtable_internal_rehash(htbase) < 0) { //If not, rehash the table
       return NULL;
     }
-    return hashtable_allocate_empty(htbase, keyhash, key, keylen); //And try again
+    return op_hashtable_internal_allocate_empty(htbase, keyhash, key, keylen); //And try again
   }
   //Otherwise, loop through the collision table looking for an empty entry
   for (size_t i=htbase->maxentries; i < (htbase->maxentries+htbase->maxextended); i++) {
@@ -181,7 +171,7 @@ hasht_node *hashtable_allocate_empty(hasht_base *htbase, uint64_t keyhash,
   return NULL; //Should be unreachable
 }
 
-int hashtable_check_eq(hasht_node *candidate, uint64_t keyhash,
+int op_hashtable_internal_check_eq(op_hasht_node *candidate, uint64_t keyhash,
     const unsigned char* key, size_t keylen) {
   if (candidate->keyhash != keyhash) { //Fastpath- eliminate the impossibles quickly
     //fputs("0", stdout);
@@ -194,9 +184,9 @@ int hashtable_check_eq(hasht_node *candidate, uint64_t keyhash,
   return (memcmp(candidate->key, key, keylen) == 0); //Otherwise, do the slow compare for safety
 }
 
-int hashtable_rehash(hasht_base *hasht) {
-  hasht_node *target=NULL;
-  hasht_base temp_base = {};
+int op_hashtable_internal_rehash(op_hasht_base *hasht) {
+  op_hasht_node *target=NULL;
+  op_hasht_base temp_base = {};
   temp_base.maxentries = hasht->maxentries << 1; //Double the number of entries
   //Bit hack to add an extra 1 bit to the mask
   temp_base.entries_mask = (hasht->entries_mask << 1) | 0x01;
@@ -204,7 +194,7 @@ int hashtable_rehash(hasht_base *hasht) {
 
   //Allocate a replacement entries table
   size_t alloc_size = (temp_base.maxentries+temp_base.maxextended);
-  temp_base.entries = (hasht_node *)calloc(alloc_size,sizeof(hasht_node));
+  temp_base.entries = (op_hasht_node *)calloc(alloc_size,sizeof(op_hasht_node));
   if (!temp_base.entries) {
     return -1;
   }
@@ -215,7 +205,7 @@ int hashtable_rehash(hasht_base *hasht) {
     if (hasht->entries[i].key == NULL) { //Skip empty entries
       continue;
     }
-    target = hashtable_allocate_empty(&temp_base, hasht->entries[i].keyhash,
+    target = op_hashtable_internal_allocate_empty(&temp_base, hasht->entries[i].keyhash,
       hasht->entries[i].key, hasht->entries[i].keylen); //Allocate new entry
     if (target == NULL) {
       return -1;
@@ -242,32 +232,32 @@ int hashtable_rehash(hasht_base *hasht) {
   return 0;
 }
 
-void *hashtable_get_key_s(void *hasht, void *key, size_t *vallen) {
+void *op_hashtable_get_key_s(void *hasht, void *key, size_t *vallen) {
   size_t keylen = 0;
-  hasht_base *htbase = (hasht_base *)hasht;
+  op_hasht_base *htbase = (op_hasht_base *)hasht;
   unsigned char *uckey = (unsigned char *) key;
-  uint64_t keyhash = crc_64_ecma_s(uckey, &keylen);
-  return (void *)hashtable_get_key_internal(htbase, uckey, keylen, keyhash, vallen);
+  uint64_t keyhash = op_hashtable_internal_fnv1a_s(uckey, &keylen);
+  return (void *)op_hashtable_get_key_internal(htbase, uckey, keylen, keyhash, vallen);
 }
 
-void *hashtable_get_key_b(void *hasht, void *key,
+void *op_hashtable_get_key_b(void *hasht, void *key,
    size_t keylen, size_t *vallen) {
-  hasht_base *htbase = (hasht_base *)hasht;
+  op_hasht_base *htbase = (op_hasht_base *)hasht;
   unsigned char *uckey = (unsigned char *) key;
-  uint64_t keyhash = crc_64_ecma(uckey, keylen);
-  return (void *)hashtable_get_key_internal(htbase, uckey, keylen, keyhash, vallen);
+  uint64_t keyhash = op_hashtable_internal_fnv1a(uckey, keylen);
+  return (void *)op_hashtable_get_key_internal(htbase, uckey, keylen, keyhash, vallen);
 }
 
-unsigned char *hashtable_get_key_internal(hasht_base *htbase, const unsigned char *key,
+unsigned char *op_hashtable_get_key_internal(op_hasht_base *htbase, const unsigned char *key,
    size_t keylen, uint64_t keyhash, size_t *vallen) {
-  hasht_node *candidate=&htbase->entries[keyhash & htbase->entries_mask];
+  op_hasht_node *candidate=&htbase->entries[keyhash & htbase->entries_mask];
   if (candidate->key==NULL) {
     //printf("Not found\n");
     return NULL;
   }
 
   while (candidate) {
-    if (hashtable_check_eq(candidate, keyhash, key, keylen) == 1) {
+    if (op_hashtable_internal_check_eq(candidate, keyhash, key, keylen) == 1) {
       if (vallen != NULL) {
         *vallen = candidate->vallen;
       }
@@ -280,38 +270,40 @@ unsigned char *hashtable_get_key_internal(hasht_base *htbase, const unsigned cha
   return NULL;
 }
 
-int hashtable_del_s(void *hashtable, void *key) {
+int op_hashtable_del_s(void *hashtable, void *key) {
   size_t keylen = 0;
   unsigned char *uckey = (unsigned char *) key;
-  hasht_base *htbase = (hasht_base *)hashtable;
-  uint64_t keyhash = crc_64_ecma_s(key, &keylen);
+  op_hasht_base *htbase = (op_hasht_base *)hashtable;
+  uint64_t keyhash = op_hashtable_internal_fnv1a_s(key, &keylen);
 
-  return hashtable_delete_entry_internal(htbase, uckey, keylen, keyhash);
+  return op_hashtable_delete_entry_internal(htbase, uckey, keylen, keyhash);
 }
 
-int hashtable_del_b(void *hashtable, void *key, size_t keylen) {
+int op_hashtable_del_b(void *hashtable, void *key, size_t keylen) {
   unsigned char *uckey = (unsigned char *) key;
-  hasht_base *htbase = (hasht_base *)hashtable;
-  uint64_t keyhash = crc_64_ecma(key, keylen);
+  op_hasht_base *htbase = (op_hasht_base *)hashtable;
+  uint64_t keyhash = op_hashtable_internal_fnv1a(key, keylen);
 
-  return hashtable_delete_entry_internal(htbase, uckey, keylen, keyhash);
+  return op_hashtable_delete_entry_internal(htbase, uckey, keylen, keyhash);
 }
 
-int hashtable_delete_entry_internal(hasht_base *htbase, const unsigned char *key,
+int op_hashtable_delete_entry_internal(op_hasht_base *htbase, const unsigned char *key,
    size_t keylen, uint64_t keyhash) {
-  hasht_node *candidate = &htbase->entries[keyhash & htbase->entries_mask];
+  op_hasht_node *candidate = &htbase->entries[keyhash & htbase->entries_mask];
   if (candidate->key==NULL) {
     return -1; //Key not found
   }
 
-  hasht_node *prev = NULL;
+  op_hasht_node *prev = NULL;
+  
   while (candidate != NULL) {
-    if (hashtable_check_eq(candidate, keyhash, key, keylen) == 1) {
+    if (op_hashtable_internal_check_eq(candidate, keyhash, key, keylen) == 1) {
       break;
     }
     prev = candidate;
     candidate = candidate->next;
   }
+  
   if (candidate==NULL) {
     return -1; //Key not found
   }
@@ -332,7 +324,7 @@ int hashtable_delete_entry_internal(hasht_base *htbase, const unsigned char *key
   //decrement collision buffer count
   htbase->numextended--;
 
-  //If we're in a oveerflow bucket and there's no one chained after us
+  //If we're in a overflow bucket and there's no one chained after us
   if ((prev != NULL) && (candidate->next == NULL)) {
     prev->next = NULL; //Just nuke the pointer to us
     return 0; //and exit
@@ -348,7 +340,7 @@ int hashtable_delete_entry_internal(hasht_base *htbase, const unsigned char *key
   //If we're in a primary bucket, but there's a bucket chained after us
   if ((prev == NULL) && (candidate->next != NULL)) {
     //move the collision buffer entry into the main bucket
-    hasht_node *next=candidate->next; //Save a copy of the pointer to the
+    op_hasht_node *next=candidate->next; //Save a copy of the pointer to the
                                       //bucket we're copying
     *candidate=*next; //Copy over ourself
 
@@ -360,9 +352,9 @@ int hashtable_delete_entry_internal(hasht_base *htbase, const unsigned char *key
   return -2; //Can't happen
 }
 
-int hashtable_foreachkey(void *hashtable, void *passthrough, int(*calleach)(void *, void *, size_t)) {
-	hasht_base *htbase = (hasht_base*)hashtable;
-	hasht_node *htnodes = htbase->entries;
+int op_hashtable_foreachkey(void *hashtable, void *passthrough, int(*calleach)(void *, void *, size_t)) {
+	op_hasht_base *htbase = (op_hasht_base*)hashtable;
+	op_hasht_node *htnodes = htbase->entries;
 	int rv;
 	size_t entrycount = htbase->maxentries+htbase->maxextended;
 	for (size_t offset=0; offset < entrycount; offset++) {
@@ -378,8 +370,8 @@ int hashtable_foreachkey(void *hashtable, void *passthrough, int(*calleach)(void
 
 
 int hashtable_foreachpair(void *hashtable, void *passthrough, int(*calleach)(void *, void *, size_t, void *, size_t)) {
-	hasht_base *htbase = (hasht_base*)hashtable;
-	hasht_node *htnodes = htbase->entries;
+	op_hasht_base *htbase = (op_hasht_base*)hashtable;
+	op_hasht_node *htnodes = htbase->entries;
 	int rv;
 	size_t entrycount = htbase->maxentries+htbase->maxextended;
 	for (size_t offset=0; offset < entrycount; offset++) {
