@@ -62,11 +62,11 @@ void op_hashtable_destroy(void *htable) {
 
 void op_hashtable_internal_diag_dump(void *htable) {
   op_hasht_base *htbase = (op_hasht_base *)htable;
-  printf("numentries: %lld\n", htbase->numentries);
-  printf("maxentries: %lld\n", htbase->maxentries);
-  printf("numextended: %lld\n", htbase->numextended);
-  printf("maxextended: %lld\n", htbase->maxextended);
-  printf("entries_mask: %llB\n", htbase->entries_mask);
+  printf("numentries: %zu\n", htbase->numentries);
+  printf("maxentries: %zu\n", htbase->maxentries);
+  printf("numextended: %zu\n", htbase->numextended);
+  printf("maxextended: %zu\n", htbase->maxextended);
+  printf("entries_mask: 0x%zx\n", htbase->entries_mask);
 }
 
 size_t op_hashtable_entry_count(void *htable) {
