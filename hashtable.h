@@ -60,6 +60,9 @@ void op_hashtable_destroy(void *htable);
    
    These functions return 0 normally, with a negative value on error.
 */
+/* `_s` stores `strlen(key) + 1` bytes including the NUL terminator.
+   A `_b` caller passing a C string must pass the same length (`strlen + 1`).
+   We keep this rule; we do not change `_s` behaviour. */
 int op_hashtable_add_b(void *htable, void* key, size_t keylen, void* value,
    size_t valuelen);
 int op_hashtable_add_s(void *hashtable, void* key, void* value, size_t valuelen);
@@ -74,6 +77,8 @@ int op_hashtable_add_s(void *hashtable, void* key, void* value, size_t valuelen)
    key, it handles the common case where the key is a null terminated string, and walks the
    key to determine its length.    
 */
+/* Values are aligned for any C type, so a caller may cast the returned pointer
+   to `int*`, `struct*`, etc. */
 void *op_hashtable_get_key_b(void *hasht, void *key, size_t keylen, size_t *vallen);
 void *op_hashtable_get_key_s(void *hasht, void *key, size_t *vallen);
 
@@ -94,6 +99,7 @@ void *op_hashtable_get_key_s(void *hasht, void *key, size_t *vallen);
    Adding to or removing entries from the hashtable in the callback function will produce 
    undefined behavior.
 */
+/* Keys returned by `foreach` are NUL-terminated when they were added with `_s`. */
 int op_hashtable_foreachkey(void *hashtable, void *passthrough, int(*calleach)(void *, void *, size_t));
 int op_hashtable_foreachpair(void *hashtable, void *passthrough, int(*calleach)(void *, void *, size_t, void *, size_t));
 
@@ -105,6 +111,7 @@ int op_hashtable_foreachpair(void *hashtable, void *passthrough, int(*calleach)(
    op_hashtable_del_s is a similar function that assumes that key points to a string and
    walks key to determine its length. It is otherwise identical.
 */ 
+/* Key pointers must not be NULL; `vallen` may be NULL. */
 int op_hashtable_del_b(void *hashtable, void *key, size_t keylen);
 int op_hashtable_del_s(void *hashtable, void *key);
 
