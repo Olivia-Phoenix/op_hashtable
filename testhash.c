@@ -163,6 +163,25 @@ static void test_overwrite(void) {
   op_hashtable_destroy(ht);
 }
 
+static void test_aligned_value(void) {
+  void *ht = op_hashtable_create();
+  int value = 0x12345678;
+  size_t vallen = 0;
+  void *got;
+
+  assert(ht != NULL);
+  /* A 1-byte key used to place the value at offset 1, a misaligned int. */
+  assert(op_hashtable_add_b(ht, (void *)"a", 1, &value, sizeof value) == 0);
+  got = op_hashtable_get_key_b(ht, (void *)"a", 1, &vallen);
+  assert(got != NULL);
+  assert(vallen == sizeof value);
+  /* Dereference first so UBSan diagnoses the misaligned load explicitly. */
+  assert(*(int *)got == 0x12345678);
+  assert(((uintptr_t)got % _Alignof(int)) == 0);
+
+  op_hashtable_destroy(ht);
+}
+
 static void test_overwrite_alloc_failure(void) {
   void *ht = op_hashtable_create();
   size_t vallen = 0;
@@ -221,6 +240,7 @@ int main(void) {
   test_foreach();
   test_binary_keys();
   test_overwrite();
+  test_aligned_value();
   test_overwrite_alloc_failure();
   test_length_overflow();
   return 0;
