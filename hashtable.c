@@ -369,7 +369,7 @@ int op_hashtable_foreachkey(void *hashtable, void *passthrough, int(*calleach)(v
 }
 
 
-int hashtable_foreachpair(void *hashtable, void *passthrough, int(*calleach)(void *, void *, size_t, void *, size_t)) {
+int op_hashtable_foreachpair(void *hashtable, void *passthrough, int(*calleach)(void *, void *, size_t, void *, size_t)) {
 	op_hasht_base *htbase = (op_hasht_base*)hashtable;
 	op_hasht_node *htnodes = htbase->entries;
 	int rv;
