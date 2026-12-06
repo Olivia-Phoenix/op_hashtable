@@ -56,13 +56,14 @@ void op_hashtable_destroy(void *htable);
    allocation of a new copy, I recommend using a pointer to that structure as the value.
    
    If the key passed is the exact duplicate of an existing entry, the old entry is 
-   overwritten.
-   
+   overwritten. After a successful overwrite, any key or value pointer previously
+   returned for that key is invalid and must not be used.
+
    These functions return 0 normally, with a negative value on error.
 */
-/* `_s` stores `strlen(key) + 1` bytes including the NUL terminator.
-   A `_b` caller passing a C string must pass the same length (`strlen + 1`).
-   We keep this rule; we do not change `_s` behaviour. */
+/* `_s` stores and hashes `strlen(key) + 1` bytes, including the NUL terminator.
+   A `_b` caller passing a C string must use that same length (`strlen + 1`);
+   the two families then interoperate for the same key. */
 int op_hashtable_add_b(void *htable, void* key, size_t keylen, void* value,
    size_t valuelen);
 int op_hashtable_add_s(void *hashtable, void* key, void* value, size_t valuelen);

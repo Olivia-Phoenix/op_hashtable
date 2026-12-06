@@ -23,6 +23,9 @@ uint64_t op_hashtable_internal_fnv1a_s(const unsigned char *input_str, size_t *l
 		crc = crc ^ (uint64_t)input_str[offset];
 		crc = crc * op_hash_fnv_prime;
 	}
+	/* Hash the terminating NUL too (XOR with 0 is a no-op), so the result
+	   matches fnv1a(input_str, strlen(input_str) + 1). */
+	crc = crc * op_hash_fnv_prime;
 	*length = offset+1;
 	return crc;
 }

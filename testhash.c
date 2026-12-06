@@ -14,6 +14,11 @@ size_t op_test_calloc_calls = 0;
 size_t op_test_fail_malloc_at = 0; /* 0 means never fail */
 size_t op_test_fail_calloc_at = 0; /* 0 means never fail */
 
+/* Set once a library malloc has gone through op_test_malloc, i.e. in the
+   failure-injection build. Used to skip a huge-allocation case that ASan
+   would abort on when no interposer is present. */
+static int test_malloc_interposed = 0;
+
 void *op_test_malloc(size_t size) {
   op_test_malloc_calls++;
   if (op_test_fail_malloc_at != 0 && op_test_malloc_calls == op_test_fail_malloc_at) {
@@ -105,12 +110,12 @@ static void test_core(void) {
 
 static void test_foreach(void) {
   void *ht = op_hashtable_create();
-  const char *keys[5] = {"Key A", "Key B", "Key C", "Key D", "Key E"};
+  char keys[5][8] = {"Key A", "Key B", "Key C", "Key D", "Key E"};
   size_t visits;
 
   assert(ht != NULL);
   for (int i = 0; i < 5; i++) {
-    assert(op_hashtable_add_s(ht, (void *)keys[i], "Value", sizeof("Value")) == 0);
+    assert(op_hashtable_add_s(ht, keys[i], "Value", sizeof("Value")) == 0);
   }
   assert(op_hashtable_entry_count(ht) == 5);
 
@@ -141,6 +146,53 @@ static void test_binary_keys(void) {
   assert(got != NULL);
   assert(strcmp((char *)got, value) == 0);
   assert(vallen == sizeof value);
+
+  op_hashtable_destroy(ht);
+}
+
+static void test_cross_family(void) {
+  void *ht = op_hashtable_create();
+  char key[] = "Key 1";
+  char value[] = "Value 1";
+  char key2[] = "Key 2";
+  char value2[] = "Value 2";
+  size_t vallen = 0;
+  void *got;
+
+  assert(ht != NULL);
+
+  /* The two hash functions must agree on the documented length. */
+  {
+    size_t keylen = 0;
+    uint64_t hash_s = op_hashtable_internal_fnv1a_s((const unsigned char *)key, &keylen);
+    uint64_t hash_b = op_hashtable_internal_fnv1a((const unsigned char *)key,
+      strlen(key) + 1);
+    assert(keylen == strlen(key) + 1);
+    assert(hash_s == hash_b);
+  }
+
+  /* `_s` stores strlen + 1 bytes including the NUL; `_b` with the same
+     length must find it and report the value length. */
+  assert(op_hashtable_add_s(ht, key, value, sizeof value) == 0);
+  got = op_hashtable_get_key_b(ht, key, strlen(key) + 1, &vallen);
+  assert(got != NULL);
+  assert(strcmp((char *)got, value) == 0);
+  assert(vallen == sizeof value);
+
+  /* The reverse direction works too: add with `_b`, look up with `_s`. */
+  assert(op_hashtable_add_b(ht, key2, strlen(key2) + 1, value2, sizeof value2) == 0);
+  got = op_hashtable_get_key_s(ht, key2, &vallen);
+  assert(got != NULL);
+  assert(strcmp((char *)got, value2) == 0);
+  assert(vallen == sizeof value2);
+  assert(op_hashtable_entry_count(ht) == 2);
+
+  /* Deletes are cross-family as well. */
+  assert(op_hashtable_del_b(ht, key, strlen(key) + 1) == 0);
+  assert(op_hashtable_get_key_s(ht, key, NULL) == NULL);
+  assert(op_hashtable_del_s(ht, key2) == 0);
+  assert(op_hashtable_get_key_b(ht, key2, strlen(key2) + 1, NULL) == NULL);
+  assert(op_hashtable_entry_count(ht) == 0);
 
   op_hashtable_destroy(ht);
 }
@@ -202,6 +254,7 @@ static void test_overwrite_alloc_failure(void) {
 
   if (op_test_malloc_calls > calls_before) {
     /* Injection active: the replacement allocation failed. */
+    test_malloc_interposed = 1;
     assert(rv == -1);
   } else {
     /* Canonical build: no interposer, so restore the original value. */
@@ -232,25 +285,55 @@ static void test_length_overflow(void) {
     (const unsigned char *)"v", 8, 0);
   assert(rv == -1);
 
+  /* valuelen == SIZE_MAX leaves no room for the key: reject it before any
+     node lookup or allocation. */
+  rv = op_hashtable_add_internal(ht, (const unsigned char *)"m", 1,
+    (const unsigned char *)"v", SIZE_MAX, 2);
+  assert(rv == -1);
+
+  /* A large but non-wrapping sum is not a guard error: it must reach the
+     allocator, which fails. Only the injection build can do this cheaply,
+     because a real malloc of this size makes ASan abort. Forcing the
+     interposer to fail lets us check that exactly one malloc was attempted. */
+  if (test_malloc_interposed) {
+    size_t mallocs_before = op_test_malloc_calls;
+    op_test_fail_malloc_at = mallocs_before + 1;
+    rv = op_hashtable_add_internal(ht, (const unsigned char *)"L", 1,
+      (const unsigned char *)"v", SIZE_MAX / 2, 1);
+    op_test_fail_malloc_at = 0;
+    assert(rv == -1);
+    assert(op_test_malloc_calls == mallocs_before + 1); /* reached malloc */
+  }
+
+  /* A zero-length value is legal and must be stored successfully. */
+  rv = op_hashtable_add_internal(ht, (const unsigned char *)"z", 1,
+    (const unsigned char *)"v", 0, 3);
+  assert(rv == 0);
+  {
+    size_t vallen = 99;
+    void *got = op_hashtable_get_key_internal(ht, (const unsigned char *)"z", 1, 3,
+      &vallen);
+    assert(got != NULL);
+    assert(vallen == 0);
+  }
+
   op_hashtable_destroy(ht);
 }
 
 static void test_create_alloc_failure(void) {
   void *ht;
-  size_t calls_before;
 
-  /* op_test_calloc_calls is cumulative across main(): by the time this test
-     runs it already exceeds 2, so arming an absolute trigger of 2 would never
-     fire. Reset the counter to 0 BEFORE setting the trigger. */
+  /* op_test_calloc_calls is cumulative across main(), so reset it before
+     arming an absolute failure index: the first calloc creates the base
+     struct and the second creates the node table. */
   op_test_calloc_calls = 0;
-  calls_before = op_test_calloc_calls; /* 0 */
-  op_test_fail_calloc_at = 2;          /* 1st calloc = base struct, 2nd = node table */
+  op_test_fail_calloc_at = 2;
 
   ht = op_hashtable_create();
 
   op_test_fail_calloc_at = 0; /* disarm immediately after the call */
 
-  if (op_test_calloc_calls > calls_before) {
+  if (op_test_calloc_calls > 0) {
     /* Failure-injection build: the node-table calloc failed, so create must
        return NULL. The base struct must be freed too, otherwise LeakSanitizer
        reports the lost allocation at process exit. */
@@ -260,8 +343,6 @@ static void test_create_alloc_failure(void) {
     assert(ht != NULL);
     op_hashtable_destroy(ht);
   }
-
-  op_test_calloc_calls = 0; /* leave the counter clean for later tests */
 }
 
 static void test_null_keys(void) {
@@ -287,6 +368,7 @@ int main(void) {
   test_core();
   test_foreach();
   test_binary_keys();
+  test_cross_family();
   test_overwrite();
   test_aligned_value();
   test_overwrite_alloc_failure();
