@@ -219,6 +219,7 @@ int op_hashtable_internal_rehash(op_hasht_base *hasht) {
     target = op_hashtable_internal_allocate_empty(&temp_base, hasht->entries[i].keyhash,
       hasht->entries[i].key, hasht->entries[i].keylen); //Allocate new entry
     if (target == NULL) {
+      free(temp_base.entries);
       return -1;
     }
     //Copy over the old entry into the newly allocated space
