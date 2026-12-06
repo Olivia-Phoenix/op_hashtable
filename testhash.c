@@ -1,163 +1,172 @@
 #include "hashtable.h"
-#include <stdio.h>
-#include <string.h>
+
+#include <assert.h>
 #include <stddef.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 
-int test_callback_k0(void *passthrough, void *keyv, size_t keylen);
-int test_callback_k1(void *passthrough, void *keyv, size_t keylen);
-int test_callback_kv0(void *passthrough, void *keyv, size_t keylen, void *valuev, size_t vallen);
-int test_callback_kv1(void *passthrough, void *keyv, size_t keylen, void *valuev, size_t vallen);
+/* Allocation interposers. The failure-injection build compiles hashtable.c with
+   -Dmalloc=op_test_malloc -Dcalloc=op_test_calloc; these definitions stay in
+   this translation unit so the macros do not rename our own calls. */
+size_t op_test_malloc_calls = 0;
+size_t op_test_calloc_calls = 0;
+size_t op_test_fail_malloc_at = 0; /* 0 means never fail */
+size_t op_test_fail_calloc_at = 0; /* 0 means never fail */
 
-int main(void) {
-	void *hashtable;
-	int rv;
-	char keybuffer[25];
-	// size_t keysize;
-	size_t keylen;
-	char valbuffer[25];
-	size_t valsize;
-	char *outstr;
-
-	uint64_t hash;
-	for (int i=0; i<150; i++) {
-		snprintf(keybuffer, 25, "Key %i", i);
-		hash = op_hashtable_internal_fnv1a_s((unsigned char *)keybuffer, &keylen);
-		if ((hash & 0x0f)==2) printf("%s\n", keybuffer);
-	}
-
-
-	hashtable = op_hashtable_create();
-
-	op_hashtable_internal_diag_dump(hashtable);
-	puts("");
-
-	op_hashtable_add_s(hashtable, "Key 19", "Value 19", 9);
-	op_hashtable_add_s(hashtable, "Key 24", "Value 24", 9);
-	op_hashtable_add_s(hashtable, "Key 33", "Value 33", 9);
-	op_hashtable_add_s(hashtable, "Key 46", "Value 46", 9);
-	
-	op_hashtable_internal_diag_dump(hashtable);
-	puts("");
-	
-	printf("%s \n", (char *)op_hashtable_get_key_s(hashtable, "Key 19", NULL));
-	printf("%s \n", (char *)op_hashtable_get_key_s(hashtable, "Key 24", NULL));
-	printf("%s \n", (char *)op_hashtable_get_key_s(hashtable, "Key 33", NULL));
-	printf("%s \n", (char *)op_hashtable_get_key_s(hashtable, "Key 46", NULL));
-	puts("");
-	
-	op_hashtable_del_s(hashtable, "Key 33");
-	
-	printf("%s \n", (char *)op_hashtable_get_key_s(hashtable, "Key 19", NULL));
-	printf("%s \n", (char *)op_hashtable_get_key_s(hashtable, "Key 24", NULL));
-	printf("%s \n", (char *)op_hashtable_get_key_s(hashtable, "Key 33", NULL));
-	printf("%s \n", (char *)op_hashtable_get_key_s(hashtable, "Key 46", NULL));
-	puts("");
-	
-	op_hashtable_del_s(hashtable, "Key 24");
-	
-	printf("%s \n", (char *)op_hashtable_get_key_s(hashtable, "Key 19", NULL));
-	printf("%s \n", (char *)op_hashtable_get_key_s(hashtable, "Key 24", NULL));
-	printf("%s \n", (char *)op_hashtable_get_key_s(hashtable, "Key 33", NULL));
-	printf("%s \n", (char *)op_hashtable_get_key_s(hashtable, "Key 46", NULL));
-	puts("");
-	
-	op_hashtable_del_s(hashtable, "Key 19");
-	
-	printf("%s \n", (char *)op_hashtable_get_key_s(hashtable, "Key 19", NULL));
-	printf("%s \n", (char *)op_hashtable_get_key_s(hashtable, "Key 24", NULL));
-	printf("%s \n", (char *)op_hashtable_get_key_s(hashtable, "Key 33", NULL));
-	printf("%s \n", (char *)op_hashtable_get_key_s(hashtable, "Key 46", NULL));
-	puts("");
-
-	op_hashtable_internal_diag_dump(hashtable);
-
-	op_hashtable_del_s(hashtable, "Key 46");
-	
-	printf("%s \n", (char *)op_hashtable_get_key_s(hashtable, "Key 19", NULL));
-	printf("%s \n", (char *)op_hashtable_get_key_s(hashtable, "Key 24", NULL));
-	printf("%s \n", (char *)op_hashtable_get_key_s(hashtable, "Key 33", NULL));
-	printf("%s \n", (char *)op_hashtable_get_key_s(hashtable, "Key 46", NULL));
-	puts("");
-	
-	op_hashtable_internal_diag_dump(hashtable);
-
-	for (size_t i=0; i<75; i++) {
-		snprintf(keybuffer, 25, "Key %zu", i);
-		valsize = snprintf(valbuffer, 25, "Value %zu", i);
-		valsize++;
-		rv = op_hashtable_add_s(hashtable, keybuffer, valbuffer, valsize);
-		printf("%i\n", rv);
-	}
-
-	op_hashtable_internal_diag_dump(hashtable);
-	
-	for (size_t i=0; i<75; i++) {
-		snprintf(keybuffer, 25, "Key %zu", i);
-		outstr = (char *)op_hashtable_get_key_s(hashtable, keybuffer, &valsize);
-		printf("%s %s %zu\n",keybuffer, outstr, valsize);
-	}
-	
-	op_hashtable_internal_diag_dump(hashtable);
-
-	for (size_t i=0; i<75; i++) {
-		snprintf(keybuffer, 25, "Key %zu", i);
-		rv = op_hashtable_del_s(hashtable, keybuffer);
-		printf("%s %i\n",keybuffer, rv);
-	}
-
-	op_hashtable_internal_diag_dump(hashtable);
-
-	op_hashtable_destroy(hashtable);
-	
-/*
-//-------------------------------------
-	hashtable = op_hashtable_create();
-
-	hashtable_add_s(hashtable, "Key 17", "Value 17", 9);
-	hashtable_add_s(hashtable, "Key 26", "Value 26", 9);
-	hashtable_add_s(hashtable, "Key 38", "Value 38", 9);
-	hashtable_add_s(hashtable, "Key 42", "Value 42", 9);
-
-	rv = hashtable_foreachkey(hashtable, "foreachkey", &test_callback_k0);
-	printf("%i\n", rv);
-	
-	puts("----");
-	
-	rv = hashtable_foreachkey(hashtable, "foreachkey", &test_callback_k1);
-	printf("%i\n", rv);
-	
-	puts("----");
-	
-	rv = hashtable_foreachpair(hashtable, "foreachkv", &test_callback_kv0);
-	printf("%i\n", rv);
-	
-	puts("----");
-
-	rv = hashtable_foreachpair(hashtable, "foreachkv", &test_callback_kv1);
-	printf("%i\n", rv);
-
-	rv = hashtable_destroy(hashtable);
-	printf("%i\n", rv);
-*/	
+void *op_test_malloc(size_t size) {
+  op_test_malloc_calls++;
+  if (op_test_fail_malloc_at != 0 && op_test_malloc_calls == op_test_fail_malloc_at) {
+    return NULL;
+  }
+  return malloc(size);
 }
 
+void *op_test_calloc(size_t count, size_t size) {
+  op_test_calloc_calls++;
+  if (op_test_fail_calloc_at != 0 && op_test_calloc_calls == op_test_fail_calloc_at) {
+    return NULL;
+  }
+  return calloc(count, size);
+}
+
+/* foreachkey callbacks: count visits, or stop with 7 on the first entry. */
 int test_callback_k0(void *passthrough, void *keyv, size_t keylen) {
-	printf("%s - %s, %zu\n", (char *)passthrough, (char *)keyv, keylen);
-	return 0;
+  assert(keyv != NULL);
+  assert(strlen((char *)keyv) + 1 == keylen); /* _s keys keep their NUL */
+  (*(size_t *)passthrough)++;
+  return 0;
 }
 
 int test_callback_k1(void *passthrough, void *keyv, size_t keylen) {
-	printf("%s - %s, %zu\n", (char *)passthrough, (char *)keyv, keylen);
-	return 1;
+  (void)passthrough;
+  (void)keyv;
+  (void)keylen;
+  return 7;
 }
 
+/* foreachpair callbacks: count visits, or stop with 7 on the first entry. */
 int test_callback_kv0(void *passthrough, void *keyv, size_t keylen, void *valuev, size_t vallen) {
-	printf("%s - %s, %zu - %s, %zu\n", (char *)passthrough, (char *)keyv, keylen, (char *)valuev, vallen);
-	return 0;
+  assert(keyv != NULL);
+  assert(strlen((char *)keyv) + 1 == keylen);
+  assert(valuev != NULL);
+  assert(vallen == strlen((char *)valuev) + 1);
+  (*(size_t *)passthrough)++;
+  return 0;
 }
 
 int test_callback_kv1(void *passthrough, void *keyv, size_t keylen, void *valuev, size_t vallen) {
-	printf("%s - %s, %zu - %s, %zu\n", (char *)passthrough, (char *)keyv, keylen, (char *)valuev, vallen);
-	return 1;
+  (void)passthrough;
+  (void)keyv;
+  (void)keylen;
+  (void)valuev;
+  (void)vallen;
+  return 7;
 }
 
+static void test_core(void) {
+  void *ht = op_hashtable_create();
+  char key[32];
+  char val[32];
+  size_t vallen;
+  void *got;
+  int rv;
+
+  assert(ht != NULL);
+
+  /* 100 inserts force several rehashes of the 16-bucket table. */
+  for (int i = 0; i < 100; i++) {
+    snprintf(key, sizeof key, "Key %d", i);
+    snprintf(val, sizeof val, "Value %d", i);
+    rv = op_hashtable_add_s(ht, key, val, strlen(val) + 1);
+    assert(rv == 0);
+  }
+  assert(op_hashtable_entry_count(ht) == 100);
+
+  for (int i = 0; i < 100; i++) {
+    snprintf(key, sizeof key, "Key %d", i);
+    snprintf(val, sizeof val, "Value %d", i);
+    vallen = 0;
+    got = op_hashtable_get_key_s(ht, key, &vallen);
+    assert(got != NULL);
+    assert(strcmp((char *)got, val) == 0);
+    assert(vallen == strlen(val) + 1);
+  }
+
+  for (int i = 0; i < 100; i++) {
+    snprintf(key, sizeof key, "Key %d", i);
+    assert(op_hashtable_del_s(ht, key) == 0);
+    assert(op_hashtable_get_key_s(ht, key, NULL) == NULL); /* vallen may be NULL */
+  }
+  assert(op_hashtable_entry_count(ht) == 0);
+
+  op_hashtable_destroy(ht);
+}
+
+static void test_foreach(void) {
+  void *ht = op_hashtable_create();
+  const char *keys[5] = {"Key A", "Key B", "Key C", "Key D", "Key E"};
+  size_t visits;
+
+  assert(ht != NULL);
+  for (int i = 0; i < 5; i++) {
+    assert(op_hashtable_add_s(ht, (void *)keys[i], "Value", sizeof("Value")) == 0);
+  }
+  assert(op_hashtable_entry_count(ht) == 5);
+
+  visits = 0;
+  assert(op_hashtable_foreachkey(ht, &visits, test_callback_k0) == 0);
+  assert(visits == 5);
+
+  visits = 0;
+  assert(op_hashtable_foreachpair(ht, &visits, test_callback_kv0) == 0);
+  assert(visits == 5);
+
+  assert(op_hashtable_foreachkey(ht, &visits, test_callback_k1) == 7);
+  assert(op_hashtable_foreachpair(ht, &visits, test_callback_kv1) == 7);
+
+  op_hashtable_destroy(ht);
+}
+
+static void test_binary_keys(void) {
+  void *ht = op_hashtable_create();
+  unsigned char key[3] = {'a', '\0', 'b'}; /* 3 bytes, embedded NUL */
+  char value[] = "binary value";
+  size_t vallen = 0;
+  void *got;
+
+  assert(ht != NULL);
+  assert(op_hashtable_add_b(ht, key, sizeof key, value, sizeof value) == 0);
+  got = op_hashtable_get_key_b(ht, key, sizeof key, &vallen);
+  assert(got != NULL);
+  assert(strcmp((char *)got, value) == 0);
+  assert(vallen == sizeof value);
+
+  op_hashtable_destroy(ht);
+}
+
+static void test_overwrite(void) {
+  void *ht = op_hashtable_create();
+  size_t vallen = 0;
+  void *got;
+
+  assert(ht != NULL);
+  assert(op_hashtable_add_s(ht, "k", "first", sizeof("first")) == 0);
+  assert(op_hashtable_add_s(ht, "k", "second", sizeof("second")) == 0);
+  assert(op_hashtable_entry_count(ht) == 1);
+
+  got = op_hashtable_get_key_s(ht, "k", &vallen);
+  assert(got != NULL);
+  assert(strcmp((char *)got, "second") == 0);
+  assert(vallen == sizeof("second"));
+
+  op_hashtable_destroy(ht);
+}
+
+int main(void) {
+  test_core();
+  test_foreach();
+  test_binary_keys();
+  test_overwrite();
+  return 0;
+}
