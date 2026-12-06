@@ -114,7 +114,6 @@ int op_hashtable_add_internal(op_hasht_base* htbase, const unsigned char* key,
 
   op_hasht_node *target = op_hashtable_internal_allocate_empty(htbase, keyhash, key, keylen);
   if (target == NULL) { //and allocate an entry. On collision, overwrite exact matches
-    //printf("could not find entry\n");
     return -1;
   }
 
@@ -153,7 +152,6 @@ op_hasht_node *op_hashtable_internal_allocate_empty(op_hasht_base *htbase, uint6
   op_hasht_node *prev = NULL;
   while (candidate) { //this is a loop to follow the chain of next pointers
     if (op_hashtable_internal_check_eq(candidate, keyhash, key, keylen)) { //If equal
-      //fputs("=", stdout);
       return candidate; //and return this entry to be reused
     }
     prev = candidate; //Otherwise, stash the address - we may need it to
@@ -180,18 +178,15 @@ op_hasht_node *op_hashtable_internal_allocate_empty(op_hasht_base *htbase, uint6
       return candidate; //and return that entry
     }
   }
-  //fputs("Impossible\n", stdout);
   return NULL; //Should be unreachable
 }
 
 int op_hashtable_internal_check_eq(op_hasht_node *candidate, uint64_t keyhash,
     const unsigned char* key, size_t keylen) {
   if (candidate->keyhash != keyhash) { //Fastpath- eliminate the impossibles quickly
-    //fputs("0", stdout);
     return 0;
   }
   if (candidate->keylen != keylen) { //If it's not the same hash or length, it can't match
-    //fputs("1", stdout);
     return 0;
   }
   return (memcmp(candidate->key, key, keylen) == 0); //Otherwise, do the slow compare for safety
@@ -268,7 +263,6 @@ unsigned char *op_hashtable_get_key_internal(op_hasht_base *htbase, const unsign
    size_t keylen, uint64_t keyhash, size_t *vallen) {
   op_hasht_node *candidate=&htbase->entries[keyhash & htbase->entries_mask];
   if (candidate->key==NULL) {
-    //printf("Not found\n");
     return NULL;
   }
 
@@ -279,10 +273,8 @@ unsigned char *op_hashtable_get_key_internal(op_hasht_base *htbase, const unsign
       }
       return candidate->value;
     }
-    //printf(".");
     candidate = candidate->next;
   }
-  //printf("Could not find\n");
   return NULL;
 }
 
