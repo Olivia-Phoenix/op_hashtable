@@ -264,6 +264,25 @@ static void test_create_alloc_failure(void) {
   op_test_calloc_calls = 0; /* leave the counter clean for later tests */
 }
 
+static void test_null_keys(void) {
+  void *ht = op_hashtable_create();
+  char value[] = "v";
+
+  assert(ht != NULL);
+
+  /* Key pointers must not be NULL: reject them with an error return rather
+     than dereferencing them in the hash function. */
+  assert(op_hashtable_add_s(ht, NULL, value, 1) < 0);
+  assert(op_hashtable_add_b(ht, NULL, 1, value, 1) < 0);
+  assert(op_hashtable_get_key_s(ht, NULL, NULL) == NULL);
+  assert(op_hashtable_get_key_b(ht, NULL, 1, NULL) == NULL);
+  assert(op_hashtable_del_s(ht, NULL) < 0);
+  assert(op_hashtable_del_b(ht, NULL, 1) < 0);
+  assert(op_hashtable_entry_count(ht) == 0);
+
+  op_hashtable_destroy(ht);
+}
+
 int main(void) {
   test_core();
   test_foreach();
@@ -273,5 +292,6 @@ int main(void) {
   test_overwrite_alloc_failure();
   test_length_overflow();
   test_create_alloc_failure();
+  test_null_keys();
   return 0;
 }

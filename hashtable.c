@@ -76,6 +76,7 @@ size_t op_hashtable_entry_count(void *htable) {
 }
 
 int op_hashtable_add_s(void *hashtable, void* key, void* value, size_t valuelen) {
+  if (key == NULL) return -1;
   op_hasht_base* htbase = (op_hasht_base *) hashtable;
   unsigned char *uckey = (unsigned char *) key;
   unsigned char *ucvalue = (unsigned char *) value;
@@ -87,6 +88,7 @@ int op_hashtable_add_s(void *hashtable, void* key, void* value, size_t valuelen)
 
 int op_hashtable_add_b(void *htable, void* key, size_t keylen, void* value,
    size_t valuelen) {
+  if (key == NULL) return -1;
 
   unsigned char *uckey = (unsigned char *) key;
   unsigned char *ucvalue = (unsigned char *) value;
@@ -245,6 +247,7 @@ int op_hashtable_internal_rehash(op_hasht_base *hasht) {
 }
 
 void *op_hashtable_get_key_s(void *hasht, void *key, size_t *vallen) {
+  if (key == NULL) return NULL;
   size_t keylen = 0;
   op_hasht_base *htbase = (op_hasht_base *)hasht;
   unsigned char *uckey = (unsigned char *) key;
@@ -254,6 +257,7 @@ void *op_hashtable_get_key_s(void *hasht, void *key, size_t *vallen) {
 
 void *op_hashtable_get_key_b(void *hasht, void *key,
    size_t keylen, size_t *vallen) {
+  if (key == NULL) return NULL;
   op_hasht_base *htbase = (op_hasht_base *)hasht;
   unsigned char *uckey = (unsigned char *) key;
   uint64_t keyhash = op_hashtable_internal_fnv1a(uckey, keylen);
@@ -283,6 +287,7 @@ unsigned char *op_hashtable_get_key_internal(op_hasht_base *htbase, const unsign
 }
 
 int op_hashtable_del_s(void *hashtable, void *key) {
+  if (key == NULL) return -1;
   size_t keylen = 0;
   unsigned char *uckey = (unsigned char *) key;
   op_hasht_base *htbase = (op_hasht_base *)hashtable;
@@ -292,6 +297,7 @@ int op_hashtable_del_s(void *hashtable, void *key) {
 }
 
 int op_hashtable_del_b(void *hashtable, void *key, size_t keylen) {
+  if (key == NULL) return -1;
   unsigned char *uckey = (unsigned char *) key;
   op_hasht_base *htbase = (op_hasht_base *)hashtable;
   uint64_t keyhash = op_hashtable_internal_fnv1a(key, keylen);
