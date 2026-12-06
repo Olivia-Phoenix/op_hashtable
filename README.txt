@@ -1,5 +1,5 @@
 ### **Project Summary**
-`op_hashmap` is a lightweight, high-performance, and memory-efficient hash table implementation in C, featuring
+`op_hashtable` is a lightweight, high-performance, and memory-efficient hash table implementation in C, featuring
 **dynamic self-growing** capabilities. Designed to minimize memory fragmentation and allocation overhead, it
 automatically adjusts its internal buckets as elements are added, ensuring minimal wasted space while maintaining
 optimal hash table density for fast lookups.
@@ -8,8 +8,8 @@ optimal hash table density for fast lookups.
 
 ### **Features**
 1. **Self-Growing Mechanism**:
-   - Internally manages bucket arrays, dynamically resizing them (doubling/halving) to maintain a **low load
-factor**, balancing speed and memory usage.
+   - Internally manages bucket arrays, growing them to maintain a **low load factor**, balancing speed and memory
+     usage. The table only grows; memory is reclaimed when `destroy` is called.
    - Structure limits preallocation of unused buckets, reducing memory footprint compared to fixed-size tables.
 
 2. **Performance Optimized**:
@@ -25,8 +25,9 @@ expensive modulo operations.
    - The structure of the table eliminates the need to rehash entries when resizing.
 
 4. **Standard C Interface**:
-   - Header-only implementation with no dependencies outside the c standard library.
+   - One `.c` file plus one header, no external dependencies.
    - Generic type support via `void*` and for keys and values.
+   - The table is not thread-safe; callers must serialize access.
 
 ---
 
@@ -36,6 +37,8 @@ expensive modulo operations.
 - Projects requiring a fast, reliable hash table without bloat.
 - Systems needing minimal memory overhead for large datasets.
 
+### **Build**
+`gcc -std=c11 -Wall -Wextra -g -fsanitize=address,undefined hashtable.c testhash.c -o /tmp/testhash && /tmp/testhash`
 
 ### **License**
 This project is licensed under the **BSD 3-Clause License**, ensuring freedom to use, modify, and distribute while
@@ -74,4 +77,4 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 hashing).
 - **Efficient Memory Usage**: Optional compression feature for large tables significantly reduces memory overhead.
 
-For detailed technical specs, see the [GitHub repository](https://github.com/olivia-phoenix/op_hashmap).
+For detailed technical specs, see the [GitHub repository](https://github.com/olivia-phoenix/op_hashtable).
