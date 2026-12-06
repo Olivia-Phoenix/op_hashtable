@@ -99,6 +99,8 @@ int op_hashtable_add_b(void *htable, void* key, size_t keylen, void* value,
 int op_hashtable_add_internal(op_hasht_base* htbase, const unsigned char* key,
    size_t keylen, const unsigned char* value, size_t valuelen, uint64_t keyhash) {
 
+  if (keylen > SIZE_MAX - valuelen) return -1;
+
   op_hasht_node *target = op_hashtable_internal_allocate_empty(htbase, keyhash, key, keylen);
   if (target == NULL) { //and allocate an entry. On collision, overwrite exact matches
     //printf("could not find entry\n");

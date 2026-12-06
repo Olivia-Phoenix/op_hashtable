@@ -199,11 +199,29 @@ static void test_overwrite_alloc_failure(void) {
   op_hashtable_destroy(ht);
 }
 
+static void test_length_overflow(void) {
+  void *ht = op_hashtable_create();
+  int rv;
+
+  assert(ht != NULL);
+
+  /* SIZE_MAX - 4 + 8 wraps to 3. Unguarded, malloc(3) succeeds and the
+     huge memcpy overruns the buffer; the guard must reject it with -1.
+     The public _b/_s helpers hash the key first, so call the declared
+     internal function directly to reach the guard deterministically. */
+  rv = op_hashtable_add_internal(ht, (const unsigned char *)"k", SIZE_MAX - 4,
+    (const unsigned char *)"v", 8, 0);
+  assert(rv == -1);
+
+  op_hashtable_destroy(ht);
+}
+
 int main(void) {
   test_core();
   test_foreach();
   test_binary_keys();
   test_overwrite();
   test_overwrite_alloc_failure();
+  test_length_overflow();
   return 0;
 }
