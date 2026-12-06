@@ -163,10 +163,47 @@ static void test_overwrite(void) {
   op_hashtable_destroy(ht);
 }
 
+static void test_overwrite_alloc_failure(void) {
+  void *ht = op_hashtable_create();
+  size_t vallen = 0;
+  void *got;
+  size_t calls_before;
+  int rv;
+
+  assert(ht != NULL);
+  assert(op_hashtable_add_s(ht, "k", "1", sizeof("1")) == 0);
+
+  /* The next malloc is the replacement key/value block for the overwrite.
+     The trigger only reaches the library in the failure-injection build;
+     in the canonical build this is an ordinary, successful overwrite. */
+  calls_before = op_test_malloc_calls;
+  op_test_fail_malloc_at = calls_before + 1;
+  rv = op_hashtable_add_s(ht, "k", "2", sizeof("2"));
+  op_test_fail_malloc_at = 0;
+
+  if (op_test_malloc_calls > calls_before) {
+    /* Injection active: the replacement allocation failed. */
+    assert(rv == -1);
+  } else {
+    /* Canonical build: no interposer, so restore the original value. */
+    assert(rv == 0);
+    assert(op_hashtable_add_s(ht, "k", "1", sizeof("1")) == 0);
+  }
+
+  /* The failed overwrite must leave the original value intact. */
+  got = op_hashtable_get_key_s(ht, "k", &vallen);
+  assert(got != NULL);
+  assert(strcmp((char *)got, "1") == 0);
+  assert(vallen == sizeof("1"));
+
+  op_hashtable_destroy(ht);
+}
+
 int main(void) {
   test_core();
   test_foreach();
   test_binary_keys();
   test_overwrite();
+  test_overwrite_alloc_failure();
   return 0;
 }

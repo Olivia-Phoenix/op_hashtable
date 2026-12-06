@@ -109,6 +109,7 @@ int op_hashtable_add_internal(op_hasht_base* htbase, const unsigned char* key,
   if (kvblock==NULL) { //together in a single buffer
     return -1;
   }
+  free(target->key); //Release the old block only once the replacement exists
   memcpy(kvblock, key, keylen);
   memcpy(&kvblock[keylen], value, valuelen);
   target->keylen = keylen;
@@ -140,7 +141,6 @@ op_hasht_node *op_hashtable_internal_allocate_empty(op_hasht_base *htbase, uint6
   while (candidate) { //this is a loop to follow the chain of next pointers
     if (op_hashtable_internal_check_eq(candidate, keyhash, key, keylen)) { //If equal
       //fputs("=", stdout);
-      free(candidate->key); //Free the key/value pair
       return candidate; //and return this entry to be reused
     }
     prev = candidate; //Otherwise, stash the address - we may need it to
