@@ -42,6 +42,7 @@ void *op_hashtable_create(void) {
   op_hasht_node* nodetable;
   nodetable = (op_hasht_node *) calloc(allocsize,sizeof(op_hasht_node));
   if (!nodetable) {
+    free(htbase);
     return NULL;
   }
   htbase->entries = nodetable;

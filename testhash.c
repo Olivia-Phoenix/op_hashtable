@@ -235,6 +235,35 @@ static void test_length_overflow(void) {
   op_hashtable_destroy(ht);
 }
 
+static void test_create_alloc_failure(void) {
+  void *ht;
+  size_t calls_before;
+
+  /* op_test_calloc_calls is cumulative across main(): by the time this test
+     runs it already exceeds 2, so arming an absolute trigger of 2 would never
+     fire. Reset the counter to 0 BEFORE setting the trigger. */
+  op_test_calloc_calls = 0;
+  calls_before = op_test_calloc_calls; /* 0 */
+  op_test_fail_calloc_at = 2;          /* 1st calloc = base struct, 2nd = node table */
+
+  ht = op_hashtable_create();
+
+  op_test_fail_calloc_at = 0; /* disarm immediately after the call */
+
+  if (op_test_calloc_calls > calls_before) {
+    /* Failure-injection build: the node-table calloc failed, so create must
+       return NULL. The base struct must be freed too, otherwise LeakSanitizer
+       reports the lost allocation at process exit. */
+    assert(ht == NULL);
+  } else {
+    /* Canonical build: no interposer is active, so create succeeds normally. */
+    assert(ht != NULL);
+    op_hashtable_destroy(ht);
+  }
+
+  op_test_calloc_calls = 0; /* leave the counter clean for later tests */
+}
+
 int main(void) {
   test_core();
   test_foreach();
@@ -243,5 +272,6 @@ int main(void) {
   test_aligned_value();
   test_overwrite_alloc_failure();
   test_length_overflow();
+  test_create_alloc_failure();
   return 0;
 }
