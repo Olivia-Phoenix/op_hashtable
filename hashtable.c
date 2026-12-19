@@ -115,15 +115,17 @@ int op_hashtable_add_internal(op_hasht_base* htbase, const unsigned char* key,
   const size_t value_offset = keylen + padding;
   if (value_offset > SIZE_MAX - valuelen) return -1;
 
-  op_hasht_node *target = op_hashtable_internal_allocate_empty(htbase, keyhash, key, keylen);
-  if (target == NULL) { //and allocate an entry. On collision, overwrite exact matches
-    return -1;
-  }
-
   unsigned char *kvblock = malloc(value_offset+valuelen); //Allocate key and value
   if (kvblock==NULL) { //together in a single buffer
     return -1;
   }
+
+  op_hasht_node *target = op_hashtable_internal_allocate_empty(htbase, keyhash, key, keylen);
+  if (target == NULL) { //and allocate an entry. On collision, overwrite exact matches
+    free(kvblock);
+    return -1;
+  }
+
   memcpy(kvblock, key, keylen);
   memcpy(&kvblock[value_offset], value, valuelen);
   free(target->key); //Release the old block only once the replacement exists

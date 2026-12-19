@@ -271,6 +271,47 @@ static void test_overwrite_alloc_failure(void) {
   op_hashtable_destroy(ht);
 }
 
+static void test_failed_add_keeps_table_consistent(void) {
+  void *ht = op_hashtable_create();
+  char collide[32];
+  uint64_t base_hash;
+  size_t calls_before;
+  int found = 0;
+  int rv;
+
+  assert(ht != NULL);
+  assert(op_hashtable_add_s(ht, "base", "v", sizeof("v")) == 0);
+  base_hash = op_hashtable_internal_fnv1a(
+      (const unsigned char *)"base", sizeof("base"));
+  for (int i = 0; i < 10000; i++) {
+    snprintf(collide, sizeof collide, "c%d", i);
+    if ((op_hashtable_internal_fnv1a((const unsigned char *)collide,
+                                     strlen(collide) + 1) & 0x0fu) ==
+        (base_hash & 0x0fu)) {
+      found = 1;
+      break;
+    }
+  }
+  assert(found);
+
+  calls_before = op_test_malloc_calls;
+  op_test_fail_malloc_at = calls_before + 1;
+  rv = op_hashtable_add_s(ht, collide, "w", sizeof("w"));
+  op_test_fail_malloc_at = 0;
+
+  if (op_test_malloc_calls > calls_before) {
+    assert(rv == -1);
+    assert(op_hashtable_entry_count(ht) == 1);
+    assert(op_hashtable_get_key_s(ht, "base", NULL) != NULL);
+    assert(op_hashtable_add_s(ht, collide, "w", sizeof("w")) == 0);
+  } else {
+    assert(rv == 0);
+  }
+  assert(op_hashtable_entry_count(ht) == 2);
+  assert(strcmp((char *)op_hashtable_get_key_s(ht, collide, NULL), "w") == 0);
+  op_hashtable_destroy(ht);
+}
+
 static void test_length_overflow(void) {
   void *ht = op_hashtable_create();
   int rv;
@@ -304,11 +345,13 @@ static void test_length_overflow(void) {
     assert(rv == -1);
     assert(op_test_malloc_calls == mallocs_before + 1); /* reached malloc */
   }
+  assert(op_hashtable_entry_count(ht) == 0);
 
   /* A zero-length value is legal and must be stored successfully. */
   rv = op_hashtable_add_internal(ht, (const unsigned char *)"z", 1,
     (const unsigned char *)"v", 0, 3);
   assert(rv == 0);
+  assert(op_hashtable_entry_count(ht) == 1);
   {
     size_t vallen = 99;
     void *got = op_hashtable_get_key_internal(ht, (const unsigned char *)"z", 1, 3,
@@ -406,6 +449,7 @@ int main(void) {
   test_overwrite();
   test_aligned_value();
   test_overwrite_alloc_failure();
+  test_failed_add_keeps_table_consistent();
   test_length_overflow();
   test_create_alloc_failure();
   test_null_keys();
