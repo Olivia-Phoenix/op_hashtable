@@ -37,6 +37,7 @@ void *op_hashtable_create(void);
    hashtable. This includes walking the structure and deallocating all of the entries.
    After this function has been called, **all pointers to the memory formerly held by the
    hash table are invalid,** and accessing them is a use after free error.
+   Passing NULL does nothing.
 */
 void op_hashtable_destroy(void *htable);
 
@@ -60,7 +61,9 @@ void op_hashtable_destroy(void *htable);
    returned for that key is invalid and must not be used.
    The key and value passed to an add may alias the stored entry being overwritten.
 
-   These functions return 0 normally, with a negative value on error.
+   These functions return 0 on success and -1 on error. A NULL hashtable handle,
+   a NULL key, or a NULL value with valuelen > 0 is an error. A NULL value with
+   valuelen == 0 is allowed and stores an empty value.
 */
 /* `_s` stores and hashes `strlen(key) + 1` bytes, including the NUL terminator.
    A `_b` caller passing a C string must use that same length (`strlen + 1`);
@@ -73,7 +76,8 @@ int op_hashtable_add_s(void *hashtable, void* key, void* value, size_t valuelen)
    It takes as arguments the opaque handle of the hashtable instance, a pointer to the key,
    the length of the key, and a pointer to the variable which will receive the length of 
    the value. It returns a pointer to the value and sets the length variable to the length
-   of the value. If the key is not found, it returns null.
+   of the value. If the hashtable handle or key is NULL, or the key is not found,
+   it returns null.
    
    The op_hashtable_get_key_s function is similar, but instead of taking the length of the
    key, it handles the common case where the key is a null terminated string, and walks the
@@ -99,7 +103,7 @@ void *op_hashtable_get_key_s(void *hasht, void *key, size_t *vallen);
    otherwise identical. 
 
    Adding to or removing entries from the hashtable in the callback function will produce 
-   undefined behavior.
+   undefined behavior. If the hashtable handle is NULL, these functions return -1.
 */
 /* Keys returned by `foreach` are NUL-terminated when they were added with `_s`. */
 int op_hashtable_foreachkey(void *hashtable, void *passthrough, int(*calleach)(void *, void *, size_t));
@@ -113,12 +117,13 @@ int op_hashtable_foreachpair(void *hashtable, void *passthrough, int(*calleach)(
    op_hashtable_del_s is a similar function that assumes that key points to a string and
    walks key to determine its length. It is otherwise identical.
 */ 
-/* Key pointers must not be NULL; `vallen` may be NULL. */
+/* A NULL hashtable handle or key returns -1. */
 int op_hashtable_del_b(void *hashtable, void *key, size_t keylen);
 int op_hashtable_del_s(void *hashtable, void *key);
 
 /* The op_hashtable_entry_count function takes as its sole argument the opaque handle
    to the hash table and returns the number of active entries in the table.
+   Passing NULL returns 0.
 */
 size_t op_hashtable_entry_count(void *htable);
 

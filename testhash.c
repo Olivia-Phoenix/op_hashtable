@@ -441,6 +441,28 @@ static void test_overwrite_aliases_stored_pointers(void) {
   op_hashtable_destroy(ht);
 }
 
+static void test_null_handles_and_values(void) {
+  void *ht = op_hashtable_create();
+  size_t visits = 0;
+  assert(ht != NULL);
+
+  assert(op_hashtable_add_s(NULL, "k", "v", 1) < 0);
+  assert(op_hashtable_add_b(NULL, "k", 1, "v", 1) < 0);
+  assert(op_hashtable_get_key_s(NULL, "k", NULL) == NULL);
+  assert(op_hashtable_get_key_b(NULL, "k", 1, NULL) == NULL);
+  assert(op_hashtable_del_s(NULL, "k") < 0);
+  assert(op_hashtable_del_b(NULL, "k", 1) < 0);
+  assert(op_hashtable_entry_count(NULL) == 0);
+  assert(op_hashtable_foreachkey(NULL, &visits, test_callback_k0) < 0);
+  assert(op_hashtable_foreachpair(NULL, &visits, test_callback_kv0) < 0);
+  op_hashtable_destroy(NULL);
+
+  assert(op_hashtable_add_s(ht, "k", NULL, 1) < 0);
+  assert(op_hashtable_add_b(ht, "k", 1, NULL, 4) < 0);
+  assert(op_hashtable_add_s(ht, "k", NULL, 0) == 0);
+  op_hashtable_destroy(ht);
+}
+
 int main(void) {
   test_core();
   test_foreach();
@@ -454,5 +476,6 @@ int main(void) {
   test_create_alloc_failure();
   test_null_keys();
   test_overwrite_aliases_stored_pointers();
+  test_null_handles_and_values();
   return 0;
 }

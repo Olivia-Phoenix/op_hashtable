@@ -54,6 +54,7 @@ void *op_hashtable_create(void) {
 }
 
 void op_hashtable_destroy(void *htable) {
+  if (htable == NULL) return;
   op_hasht_base *htbase = (op_hasht_base *) htable;
   for (size_t i=0; i<(htbase->maxentries+htbase->maxextended); i++) {
     if (htbase->entries[i].key != NULL) {
@@ -65,6 +66,7 @@ void op_hashtable_destroy(void *htable) {
 }
 
 void op_hashtable_internal_diag_dump(void *htable) {
+  if (htable == NULL) return;
   op_hasht_base *htbase = (op_hasht_base *)htable;
   printf("numentries: %zu\n", htbase->numentries);
   printf("maxentries: %zu\n", htbase->maxentries);
@@ -74,12 +76,14 @@ void op_hashtable_internal_diag_dump(void *htable) {
 }
 
 size_t op_hashtable_entry_count(void *htable) {
+  if (htable == NULL) return 0;
   op_hasht_base *htbase = (op_hasht_base *)htable;
   return htbase->numentries;
 }
 
 int op_hashtable_add_s(void *hashtable, void* key, void* value, size_t valuelen) {
-  if (key == NULL) return -1;
+  if (hashtable == NULL || key == NULL) return -1;
+  if (value == NULL && valuelen > 0) return -1;
   op_hasht_base* htbase = (op_hasht_base *) hashtable;
   unsigned char *uckey = (unsigned char *) key;
   unsigned char *ucvalue = (unsigned char *) value;
@@ -91,7 +95,8 @@ int op_hashtable_add_s(void *hashtable, void* key, void* value, size_t valuelen)
 
 int op_hashtable_add_b(void *htable, void* key, size_t keylen, void* value,
    size_t valuelen) {
-  if (key == NULL) return -1;
+  if (htable == NULL || key == NULL) return -1;
+  if (value == NULL && valuelen > 0) return -1;
 
   unsigned char *uckey = (unsigned char *) key;
   unsigned char *ucvalue = (unsigned char *) value;
@@ -105,6 +110,9 @@ int op_hashtable_add_b(void *htable, void* key, size_t keylen, void* value,
 int op_hashtable_add_internal(op_hasht_base* htbase, const unsigned char* key,
    size_t keylen, const unsigned char* value, size_t valuelen, uint64_t keyhash) {
 
+  if (htbase == NULL) return -1;
+  if (key == NULL && keylen > 0) return -1;
+  if (value == NULL && valuelen > 0) return -1;
   if (keylen > SIZE_MAX - valuelen) return -1;
 
   /* Store the value at a boundary suitable for any C type. Round the key
@@ -126,8 +134,8 @@ int op_hashtable_add_internal(op_hasht_base* htbase, const unsigned char* key,
     return -1;
   }
 
-  memcpy(kvblock, key, keylen);
-  memcpy(&kvblock[value_offset], value, valuelen);
+  if (keylen > 0) memcpy(kvblock, key, keylen);
+  if (valuelen > 0) memcpy(&kvblock[value_offset], value, valuelen);
   free(target->key); //Release the old block only once the replacement exists
   target->keylen = keylen;
   target->keyhash = keyhash;
@@ -247,7 +255,7 @@ int op_hashtable_internal_rehash(op_hasht_base *hasht) {
 }
 
 void *op_hashtable_get_key_s(void *hasht, void *key, size_t *vallen) {
-  if (key == NULL) return NULL;
+  if (hasht == NULL || key == NULL) return NULL;
   size_t keylen = 0;
   op_hasht_base *htbase = (op_hasht_base *)hasht;
   unsigned char *uckey = (unsigned char *) key;
@@ -257,7 +265,7 @@ void *op_hashtable_get_key_s(void *hasht, void *key, size_t *vallen) {
 
 void *op_hashtable_get_key_b(void *hasht, void *key,
    size_t keylen, size_t *vallen) {
-  if (key == NULL) return NULL;
+  if (hasht == NULL || key == NULL) return NULL;
   op_hasht_base *htbase = (op_hasht_base *)hasht;
   unsigned char *uckey = (unsigned char *) key;
   uint64_t keyhash = op_hashtable_internal_fnv1a(uckey, keylen);
@@ -284,7 +292,7 @@ unsigned char *op_hashtable_get_key_internal(op_hasht_base *htbase, const unsign
 }
 
 int op_hashtable_del_s(void *hashtable, void *key) {
-  if (key == NULL) return -1;
+  if (hashtable == NULL || key == NULL) return -1;
   size_t keylen = 0;
   unsigned char *uckey = (unsigned char *) key;
   op_hasht_base *htbase = (op_hasht_base *)hashtable;
@@ -294,7 +302,7 @@ int op_hashtable_del_s(void *hashtable, void *key) {
 }
 
 int op_hashtable_del_b(void *hashtable, void *key, size_t keylen) {
-  if (key == NULL) return -1;
+  if (hashtable == NULL || key == NULL) return -1;
   unsigned char *uckey = (unsigned char *) key;
   op_hasht_base *htbase = (op_hasht_base *)hashtable;
   uint64_t keyhash = op_hashtable_internal_fnv1a(key, keylen);
@@ -368,6 +376,7 @@ int op_hashtable_delete_entry_internal(op_hasht_base *htbase, const unsigned cha
 }
 
 int op_hashtable_foreachkey(void *hashtable, void *passthrough, int(*calleach)(void *, void *, size_t)) {
+	if (hashtable == NULL) return -1;
 	op_hasht_base *htbase = (op_hasht_base*)hashtable;
 	op_hasht_node *htnodes = htbase->entries;
 	int rv;
@@ -385,6 +394,7 @@ int op_hashtable_foreachkey(void *hashtable, void *passthrough, int(*calleach)(v
 
 
 int op_hashtable_foreachpair(void *hashtable, void *passthrough, int(*calleach)(void *, void *, size_t, void *, size_t)) {
+	if (hashtable == NULL) return -1;
 	op_hasht_base *htbase = (op_hasht_base*)hashtable;
 	op_hasht_node *htnodes = htbase->entries;
 	int rv;
