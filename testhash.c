@@ -364,6 +364,40 @@ static void test_null_keys(void) {
   op_hashtable_destroy(ht);
 }
 
+static char *saved_key;
+
+static int capture_key(void *ud, void *key, size_t keylen) {
+  (void)ud;
+  (void)keylen;
+  saved_key = (char *)key;
+  return 0;
+}
+
+static void test_overwrite_aliases_stored_pointers(void) {
+  void *ht = op_hashtable_create();
+  size_t vallen = 0;
+  void *got;
+  assert(ht != NULL);
+  assert(op_hashtable_add_s(ht, "k", "first", sizeof("first")) == 0);
+
+  /* Value pointer points inside the stored key/value block. */
+  got = op_hashtable_get_key_s(ht, "k", &vallen);
+  assert(got != NULL && vallen == sizeof("first"));
+  assert(op_hashtable_add_b(ht, "k", sizeof("k"), got, vallen) == 0);
+  got = op_hashtable_get_key_s(ht, "k", &vallen);
+  assert(got != NULL && vallen == sizeof("first") && strcmp(got, "first") == 0);
+
+  /* Key pointer is the stored key itself. */
+  saved_key = NULL;
+  assert(op_hashtable_foreachkey(ht, NULL, capture_key) == 0);
+  assert(saved_key != NULL);
+  assert(op_hashtable_add_s(ht, saved_key, "second", sizeof("second")) == 0);
+  got = op_hashtable_get_key_s(ht, "k", &vallen);
+  assert(got != NULL && vallen == sizeof("second") && strcmp(got, "second") == 0);
+
+  op_hashtable_destroy(ht);
+}
+
 int main(void) {
   test_core();
   test_foreach();
@@ -375,5 +409,6 @@ int main(void) {
   test_length_overflow();
   test_create_alloc_failure();
   test_null_keys();
+  test_overwrite_aliases_stored_pointers();
   return 0;
 }

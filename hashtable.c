@@ -124,9 +124,9 @@ int op_hashtable_add_internal(op_hasht_base* htbase, const unsigned char* key,
   if (kvblock==NULL) { //together in a single buffer
     return -1;
   }
-  free(target->key); //Release the old block only once the replacement exists
   memcpy(kvblock, key, keylen);
   memcpy(&kvblock[value_offset], value, valuelen);
+  free(target->key); //Release the old block only once the replacement exists
   target->keylen = keylen;
   target->keyhash = keyhash;
   target->key = kvblock;

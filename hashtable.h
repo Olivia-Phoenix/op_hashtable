@@ -58,6 +58,7 @@ void op_hashtable_destroy(void *htable);
    If the key passed is the exact duplicate of an existing entry, the old entry is 
    overwritten. After a successful overwrite, any key or value pointer previously
    returned for that key is invalid and must not be used.
+   The key and value passed to an add may alias the stored entry being overwritten.
 
    These functions return 0 normally, with a negative value on error.
 */
