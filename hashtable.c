@@ -5,6 +5,87 @@
 #include <stddef.h>
 #include <stdio.h>
 
+#if defined(_WIN32)
+#include <windows.h>
+#include <bcrypt.h>
+#else
+#include <errno.h>
+#include <fcntl.h>
+#include <unistd.h>
+#if defined(__linux__) || defined(__FreeBSD__) || defined(__DragonFly__) || \
+    defined(__OpenBSD__) || defined(__NetBSD__)
+#include <sys/random.h>
+#define OP_HAVE_GETRANDOM 1
+#endif
+#endif
+
+_Static_assert(sizeof(op_hasht_base) <= 64, "base must stay in one cache line");
+_Static_assert(offsetof(op_hasht_base, entries) + sizeof(op_hasht_node *) <= 32,
+               "hot bucket fields must stay in the first 32 bytes");
+
+static inline size_t op_bucket_index(const op_hasht_base *ht, uint64_t keyhash) {
+  return (size_t)op_hashtable_internal_mix64(keyhash, ht->seed) & ht->entries_mask;
+}
+
+#if !defined(_WIN32)
+static int op_read_dev_urandom(uint64_t *out) {
+  unsigned char *buf = (unsigned char *)out;
+  size_t filled = 0;
+  int fd = open("/dev/urandom", O_RDONLY);
+  if (fd < 0) return -1;
+  while (filled < sizeof *out) {
+    ssize_t got = read(fd, buf + filled, sizeof *out - filled);
+    if (got < 0) {
+      if (errno == EINTR) continue;
+      close(fd);
+      return -1;
+    }
+    if (got == 0) {
+      close(fd);
+      return -1;
+    }
+    filled += (size_t)got;
+  }
+  close(fd);
+  return 0;
+}
+#endif
+
+static uint64_t op_random_seed(void) {
+  uint64_t seed = 0;
+#if defined(_WIN32)
+  if (BCryptGenRandom(NULL, (PUCHAR)&seed, (ULONG)sizeof seed,
+                      BCRYPT_USE_SYSTEM_PREFERRED_RNG) != 0) {
+    return 0;
+  }
+#else
+#if defined(OP_HAVE_GETRANDOM)
+  {
+    unsigned char *buf = (unsigned char *)&seed;
+    size_t filled = 0;
+    int ok = 1;
+    while (filled < sizeof seed) {
+      ssize_t got = getrandom(buf + filled, sizeof seed - filled, 0);
+      if (got < 0) {
+        if (errno == EINTR) continue;
+        ok = 0;
+        break;
+      }
+      if (got == 0) {
+        ok = 0;
+        break;
+      }
+      filled += (size_t)got;
+    }
+    if (!ok && op_read_dev_urandom(&seed) != 0) return 0;
+  }
+#else
+  if (op_read_dev_urandom(&seed) != 0) return 0;
+#endif
+#endif
+  return seed;
+}
+
 uint64_t op_hashtable_internal_fnv1a(const unsigned char *input_str, size_t length) {
 	uint64_t crc = op_hash_offset_basis;
 	
@@ -49,6 +130,14 @@ void *op_hashtable_create(void) {
     return NULL;
   }
   htbase->entries = nodetable;
+
+  uint64_t seed = op_random_seed();
+  if (seed == 0) {
+    free(nodetable);
+    free(htbase);
+    return NULL;
+  }
+  htbase->seed = seed;
 
   return (void *) htbase;
 }
@@ -149,7 +238,7 @@ int op_hashtable_add_internal(op_hasht_base* htbase, const unsigned char* key,
 op_hasht_node *op_hashtable_internal_allocate_empty(op_hasht_base *htbase, uint64_t keyhash,
     const unsigned char*key, size_t keylen) {
 
-  uint64_t shorthash = keyhash & htbase->entries_mask;
+  size_t shorthash = op_bucket_index(htbase, keyhash);
 
   //Handle best case - there is a free entry in the table at the hash index
   op_hasht_node *candidate = &htbase->entries[shorthash];
@@ -212,6 +301,7 @@ int op_hashtable_internal_rehash(op_hasht_base *hasht) {
   //Bit hack to add an extra 1 bit to the mask
   temp_base.entries_mask = (hasht->entries_mask << 1) | 0x01;
   temp_base.maxextended = hasht->maxextended << 1; //Double the collision table size
+  temp_base.seed = hasht->seed;
 
   //Allocate a replacement entries table
   size_t alloc_size = (temp_base.maxentries+temp_base.maxextended);
@@ -249,6 +339,7 @@ int op_hashtable_internal_rehash(op_hasht_base *hasht) {
   hasht->numextended = temp_base.numextended;
   hasht->maxextended = temp_base.maxextended;
   hasht->entries_mask = temp_base.entries_mask;
+  hasht->seed = temp_base.seed;
   hasht->entries = temp_base.entries;
 
   return 0;
@@ -274,7 +365,7 @@ void *op_hashtable_get_key_b(void *hasht, void *key,
 
 unsigned char *op_hashtable_get_key_internal(op_hasht_base *htbase, const unsigned char *key,
    size_t keylen, uint64_t keyhash, size_t *vallen) {
-  op_hasht_node *candidate=&htbase->entries[keyhash & htbase->entries_mask];
+  op_hasht_node *candidate=&htbase->entries[op_bucket_index(htbase, keyhash)];
   if (candidate->key==NULL) {
     return NULL;
   }
@@ -312,7 +403,7 @@ int op_hashtable_del_b(void *hashtable, void *key, size_t keylen) {
 
 int op_hashtable_delete_entry_internal(op_hasht_base *htbase, const unsigned char *key,
    size_t keylen, uint64_t keyhash) {
-  op_hasht_node *candidate = &htbase->entries[keyhash & htbase->entries_mask];
+  op_hasht_node *candidate = &htbase->entries[op_bucket_index(htbase, keyhash)];
   if (candidate->key==NULL) {
     return -1; //Key not found
   }

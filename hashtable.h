@@ -14,16 +14,27 @@ typedef struct OP_HASHTABLE_NODE {
 } op_hasht_node;
 
 typedef struct OP_HASHTABLE_BASE {
-  size_t numentries;
   size_t entries_mask;
+  uint64_t seed;
+  op_hasht_node *entries;
+  size_t numentries;
   size_t maxentries;
   size_t numextended;
   size_t maxextended;
-  op_hasht_node *entries;
 } op_hasht_base;
 
 #define op_hash_offset_basis 0xcbf29ce484222325ull
 #define op_hash_fnv_prime 0x00000100000001b3ull
+
+static inline uint64_t op_hashtable_internal_mix64(uint64_t keyhash, uint64_t seed) {
+  uint64_t x = keyhash ^ seed;
+  x ^= x >> 33;
+  x *= 0xff51afd7ed558ccdULL;
+  x ^= x >> 33;
+  x *= 0xc4ceb9fe1a85ec53ULL;
+  x ^= x >> 33;
+  return x;
+}
 
 /* The function op_hashtable_create allocates and initializes a new empty hashtable
    instance. It returns a void pointer, which you should treat as as a simple opaque

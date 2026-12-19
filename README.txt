@@ -16,6 +16,8 @@ optimal hash table density for fast lookups.
    - Uses a **power-of-two resize strategy** for collision resolution, leveraging CPU cache locality and avoiding
 expensive modulo operations.
    - Uses joined allocations to minimize memory fragmentation and maximize linear accesses to memory.
+   - Randomizes bucket placement per table with an OS-provided 64-bit seed mixed through a branchless, inlined
+fmix64 finalizer, preventing hash flooding while keeping FNV-1a as the public key hash.
    - Supports **amortized constant-time average complexity** for insertions, deletions, and lookups (O(1)).
 
 3. **Memory Efficiency**:
@@ -39,6 +41,9 @@ expensive modulo operations.
 
 ### **Build**
 `gcc -std=c11 -Wall -Wextra -g -fsanitize=address,undefined hashtable.c testhash.c -o /tmp/testhash && /tmp/testhash`
+
+On POSIX the per-table seed comes from `getrandom()` with a `/dev/urandom` fallback, so no extra linker flags are
+needed. On Windows it comes from `BCryptGenRandom`, so link `bcrypt` (for example `-lbcrypt`).
 
 ### **License**
 This project is licensed under the **BSD 3-Clause License**, ensuring freedom to use, modify, and distribute while

@@ -6,6 +6,10 @@
 #include <stdlib.h>
 #include <string.h>
 
+_Static_assert(sizeof(op_hasht_base) <= 64, "base must stay in one cache line");
+_Static_assert(offsetof(op_hasht_base, entries) + sizeof(op_hasht_node *) <= 32,
+               "hot bucket fields must stay in the first 32 bytes");
+
 /* Allocation interposers. The failure-injection build compiles hashtable.c with
    -Dmalloc=op_test_malloc -Dcalloc=op_test_calloc; these definitions stay in
    this translation unit so the macros do not rename our own calls. */
@@ -273,8 +277,10 @@ static void test_overwrite_alloc_failure(void) {
 
 static void test_failed_add_keeps_table_consistent(void) {
   void *ht = op_hashtable_create();
+  op_hasht_base *hb = (op_hasht_base *)ht;
   char collide[32];
   uint64_t base_hash;
+  size_t base_index;
   size_t calls_before;
   int found = 0;
   int rv;
@@ -283,11 +289,15 @@ static void test_failed_add_keeps_table_consistent(void) {
   assert(op_hashtable_add_s(ht, "base", "v", sizeof("v")) == 0);
   base_hash = op_hashtable_internal_fnv1a(
       (const unsigned char *)"base", sizeof("base"));
+  base_index = (size_t)op_hashtable_internal_mix64(base_hash, hb->seed) &
+               hb->entries_mask;
   for (int i = 0; i < 10000; i++) {
     snprintf(collide, sizeof collide, "c%d", i);
-    if ((op_hashtable_internal_fnv1a((const unsigned char *)collide,
-                                     strlen(collide) + 1) & 0x0fu) ==
-        (base_hash & 0x0fu)) {
+    if (((size_t)op_hashtable_internal_mix64(
+             op_hashtable_internal_fnv1a((const unsigned char *)collide,
+                                         strlen(collide) + 1),
+             hb->seed) &
+         hb->entries_mask) == base_index) {
       found = 1;
       break;
     }
@@ -463,6 +473,30 @@ static void test_null_handles_and_values(void) {
   op_hashtable_destroy(ht);
 }
 
+static void test_hash_mix_vectors(void) {
+  assert(op_hashtable_internal_mix64(0, 0) == UINT64_C(0x0000000000000000));
+  assert(op_hashtable_internal_mix64(1, 0) == UINT64_C(0xb456bcfc34c2cb2c));
+  assert(op_hashtable_internal_mix64(0, 1) == UINT64_C(0xb456bcfc34c2cb2c));
+  assert(op_hashtable_internal_mix64(UINT64_C(0x0123456789abcdef),
+                                     UINT64_C(0xfedcba9876543210)) ==
+         UINT64_C(0x64b5720b4b825f21));
+  assert(op_hashtable_internal_mix64(UINT64_C(0x8000000000000000), 0) ==
+         UINT64_C(0x8f780810af31a493));
+}
+
+static void test_table_seeds_are_distinct(void) {
+  void *a = op_hashtable_create();
+  void *b = op_hashtable_create();
+  op_hasht_base *ha = (op_hasht_base *)a;
+  op_hasht_base *hb = (op_hasht_base *)b;
+  assert(a != NULL && b != NULL);
+  assert(ha->seed != 0);
+  assert(hb->seed != 0);
+  assert(ha->seed != hb->seed);
+  op_hashtable_destroy(a);
+  op_hashtable_destroy(b);
+}
+
 int main(void) {
   test_core();
   test_foreach();
@@ -477,5 +511,7 @@ int main(void) {
   test_null_keys();
   test_overwrite_aliases_stored_pointers();
   test_null_handles_and_values();
+  test_hash_mix_vectors();
+  test_table_seeds_are_distinct();
   return 0;
 }
