@@ -122,13 +122,12 @@ int op_hashtable_foreachpair(void *hashtable, void *passthrough, int(*calleach)(
 
 /* The function op_hashtable_del_b removes the entry for a key from the hash  table. It
    takes the opaque handle to the hashtable, a pointer to the key and the length of that key.
-   It returns 0 if the key is found (and the entry is deleted), -1 if not found, and -2 on
-   error. 
+   It returns 0 if the key is found (and the entry is deleted), and -1 if the key is not
+   found or on error (including a NULL hashtable handle or key). 
    
    op_hashtable_del_s is a similar function that assumes that key points to a string and
    walks key to determine its length. It is otherwise identical.
 */ 
-/* A NULL hashtable handle or key returns -1. */
 int op_hashtable_del_b(void *hashtable, void *key, size_t keylen);
 int op_hashtable_del_s(void *hashtable, void *key);
 
