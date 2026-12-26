@@ -68,6 +68,7 @@ The other Linux presets are `linux-release` (asserts kept on), `linux-asan` (ASa
 (TSan); substitute the preset name in all three commands. The build produces the static library
 `op_hashtable` and CTest runs two tests: `oh_hashtable` (normal build) and `oh_hashtable_inject` (library
 built with `malloc`/`calloc` replaced by failing test interposers to cover allocation-failure paths).
+Focused test: `ctest --preset linux-debug -R '^oh_hashtable$'`.
 
 Windows (MSVC ARM64, from PowerShell):
 ```powershell
