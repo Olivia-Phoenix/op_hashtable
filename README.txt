@@ -27,7 +27,7 @@ fmix64 finalizer, preventing hash flooding while keeping FNV-1a as the public ke
    - The structure of the table eliminates the need to rehash entries when resizing.
 
 4. **Standard C Interface**:
-   - One `.c` file plus one header, no external dependencies.
+   - C11 static library with one opaque public header (`include/op_hashtable.h`), no external dependencies.
    - Generic type support via `void*` and for keys and values.
    - The table is not thread-safe; callers must serialize access.
 
@@ -39,11 +39,34 @@ fmix64 finalizer, preventing hash flooding while keeping FNV-1a as the public ke
 - Projects requiring a fast, reliable hash table without bloat.
 - Systems needing minimal memory overhead for large datasets.
 
+### **Layout**
+- `include/op_hashtable.h` — public API: the opaque `void *` handle and the `op_hashtable_*` functions. This is the
+  only header installed for consumers.
+- `src/op_hashtable.c` — implementation.
+- `src/op_hashtable_internal.h` — private structs, hash constants and internal declarations; not installed, and only
+  the library source and its tests include it.
+- `tests/test_hashtable.c` — white-box test suite.
+- `CMakeLists.txt` — CMake build and CTest definitions (`op_hashtable` target; options `OH_WARNINGS`,
+  `OH_WARNINGS_AS_ERRORS`, `OH_BUILD_TESTS`).
+- `scripts/build.sh` — WSL/Linux GCC + Ninja build and test script.
+
 ### **Build**
-`gcc -std=c11 -Wall -Wextra -g -fsanitize=address,undefined hashtable.c testhash.c -o /tmp/testhash && /tmp/testhash`
+WSL/Linux (GCC, Ninja, warnings as errors):
+`scripts/build.sh` (from WSL bash, e.g. `bash scripts/build.sh`; pass a regex such as `'^oh_hashtable$'` to filter
+CTest). This configures `build/wsl` with `-DOH_WARNINGS_AS_ERRORS=ON`, builds the static library `op_hashtable`, and
+runs CTest with two tests: `oh_hashtable` (normal build) and `oh_hashtable_inject` (library built with `malloc`/`calloc`
+replaced by failing test interposers to cover allocation-failure paths).
+
+Windows (MSVC ARM64, from PowerShell):
+```powershell
+cmake -S . -B build-win -G "Visual Studio 17 2022" -A ARM64 -DOH_WARNINGS_AS_ERRORS=ON
+cmake --build build-win --config Debug
+ctest --test-dir build-win -C Debug --output-on-failure
+```
 
 On POSIX the per-table seed comes from `getrandom()` with a `/dev/urandom` fallback, so no extra linker flags are
-needed. On Windows it comes from `BCryptGenRandom`, so link `bcrypt` (for example `-lbcrypt`).
+needed. On Windows it comes from `BCryptGenRandom`, so link `bcrypt` (for example `-lbcrypt`); the CMake `op_hashtable`
+target links `bcrypt` privately on Windows automatically, and tests must link it too.
 
 ### **License**
 This project is licensed under the **BSD 3-Clause License**, ensuring freedom to use, modify, and distribute while

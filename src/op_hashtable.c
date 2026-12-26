@@ -1,4 +1,6 @@
-#include "hashtable.h"
+#include "op_hashtable.h"
+#include "op_hashtable_internal.h"
+
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -17,6 +19,14 @@
 #include <sys/random.h>
 #define OP_HAVE_GETRANDOM 1
 #endif
+#endif
+
+/* MSVC's C library headers do not define max_align_t; long double has the
+   strictest alignment among the standard C types on MSVC targets. */
+#if defined(_MSC_VER) && !defined(__clang__)
+#define OP_MAX_ALIGN _Alignof(long double)
+#else
+#define OP_MAX_ALIGN _Alignof(max_align_t)
 #endif
 
 _Static_assert(sizeof(op_hasht_base) <= 64, "base must stay in one cache line");
@@ -170,25 +180,25 @@ size_t op_hashtable_entry_count(void *htable) {
   return htbase->numentries;
 }
 
-int op_hashtable_add_s(void *hashtable, void* key, void* value, size_t valuelen) {
+int op_hashtable_add_s(void *hashtable, const void *key, const void *value, size_t valuelen) {
   if (hashtable == NULL || key == NULL) return -1;
   if (value == NULL && valuelen > 0) return -1;
   op_hasht_base* htbase = (op_hasht_base *) hashtable;
-  unsigned char *uckey = (unsigned char *) key;
-  unsigned char *ucvalue = (unsigned char *) value;
+  const unsigned char *uckey = (const unsigned char *) key;
+  const unsigned char *ucvalue = (const unsigned char *) value;
   size_t keylen = 0;
   uint64_t keyhash = op_hashtable_internal_fnv1a_s(uckey, &keylen);
 
   return op_hashtable_add_internal(htbase, uckey, keylen, ucvalue, valuelen, keyhash);
 }
 
-int op_hashtable_add_b(void *htable, void* key, size_t keylen, void* value,
+int op_hashtable_add_b(void *htable, const void *key, size_t keylen, const void *value,
    size_t valuelen) {
   if (htable == NULL || key == NULL) return -1;
   if (value == NULL && valuelen > 0) return -1;
 
-  unsigned char *uckey = (unsigned char *) key;
-  unsigned char *ucvalue = (unsigned char *) value;
+  const unsigned char *uckey = (const unsigned char *) key;
+  const unsigned char *ucvalue = (const unsigned char *) value;
   uint64_t keyhash = op_hashtable_internal_fnv1a(uckey, keylen); //Hash the key
   op_hasht_base* htbase = (op_hasht_base *) htable;
 
@@ -206,7 +216,7 @@ int op_hashtable_add_internal(op_hasht_base* htbase, const unsigned char* key,
 
   /* Store the value at a boundary suitable for any C type. Round the key
      length up, leaving keylen and vallen as the caller supplied them. */
-  const size_t alignment = _Alignof(max_align_t);
+  const size_t alignment = OP_MAX_ALIGN;
   const size_t padding = (alignment - (keylen % alignment)) % alignment;
   if (padding > SIZE_MAX - keylen) return -1;
   const size_t value_offset = keylen + padding;
@@ -296,7 +306,7 @@ int op_hashtable_internal_check_eq(op_hasht_node *candidate, uint64_t keyhash,
 
 int op_hashtable_internal_rehash(op_hasht_base *hasht) {
   op_hasht_node *target=NULL;
-  op_hasht_base temp_base = {};
+  op_hasht_base temp_base = {0};
   temp_base.maxentries = hasht->maxentries << 1; //Double the number of entries
   //Bit hack to add an extra 1 bit to the mask
   temp_base.entries_mask = (hasht->entries_mask << 1) | 0x01;
@@ -345,20 +355,20 @@ int op_hashtable_internal_rehash(op_hasht_base *hasht) {
   return 0;
 }
 
-void *op_hashtable_get_key_s(void *hasht, void *key, size_t *vallen) {
+void *op_hashtable_get_key_s(void *hasht, const void *key, size_t *vallen) {
   if (hasht == NULL || key == NULL) return NULL;
   size_t keylen = 0;
   op_hasht_base *htbase = (op_hasht_base *)hasht;
-  unsigned char *uckey = (unsigned char *) key;
+  const unsigned char *uckey = (const unsigned char *) key;
   uint64_t keyhash = op_hashtable_internal_fnv1a_s(uckey, &keylen);
   return (void *)op_hashtable_get_key_internal(htbase, uckey, keylen, keyhash, vallen);
 }
 
-void *op_hashtable_get_key_b(void *hasht, void *key,
+void *op_hashtable_get_key_b(void *hasht, const void *key,
    size_t keylen, size_t *vallen) {
   if (hasht == NULL || key == NULL) return NULL;
   op_hasht_base *htbase = (op_hasht_base *)hasht;
-  unsigned char *uckey = (unsigned char *) key;
+  const unsigned char *uckey = (const unsigned char *) key;
   uint64_t keyhash = op_hashtable_internal_fnv1a(uckey, keylen);
   return (void *)op_hashtable_get_key_internal(htbase, uckey, keylen, keyhash, vallen);
 }
@@ -382,21 +392,21 @@ unsigned char *op_hashtable_get_key_internal(op_hasht_base *htbase, const unsign
   return NULL;
 }
 
-int op_hashtable_del_s(void *hashtable, void *key) {
+int op_hashtable_del_s(void *hashtable, const void *key) {
   if (hashtable == NULL || key == NULL) return -1;
   size_t keylen = 0;
-  unsigned char *uckey = (unsigned char *) key;
+  const unsigned char *uckey = (const unsigned char *) key;
   op_hasht_base *htbase = (op_hasht_base *)hashtable;
-  uint64_t keyhash = op_hashtable_internal_fnv1a_s(key, &keylen);
+  uint64_t keyhash = op_hashtable_internal_fnv1a_s(uckey, &keylen);
 
   return op_hashtable_delete_entry_internal(htbase, uckey, keylen, keyhash);
 }
 
-int op_hashtable_del_b(void *hashtable, void *key, size_t keylen) {
+int op_hashtable_del_b(void *hashtable, const void *key, size_t keylen) {
   if (hashtable == NULL || key == NULL) return -1;
-  unsigned char *uckey = (unsigned char *) key;
+  const unsigned char *uckey = (const unsigned char *) key;
   op_hasht_base *htbase = (op_hasht_base *)hashtable;
-  uint64_t keyhash = op_hashtable_internal_fnv1a(key, keylen);
+  uint64_t keyhash = op_hashtable_internal_fnv1a(uckey, keylen);
 
   return op_hashtable_delete_entry_internal(htbase, uckey, keylen, keyhash);
 }

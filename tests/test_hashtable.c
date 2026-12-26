@@ -1,4 +1,5 @@
-#include "hashtable.h"
+#include "op_hashtable.h"
+#include "op_hashtable_internal.h"
 
 #include <assert.h>
 #include <stddef.h>
