@@ -48,20 +48,32 @@ fmix64 finalizer, preventing hash flooding while keeping FNV-1a as the public ke
 - `tests/test_hashtable.c` — white-box test suite.
 - `CMakeLists.txt` — CMake build and CTest definitions (`op_hashtable` target; options `OH_WARNINGS`,
   `OH_WARNINGS_AS_ERRORS`, `OH_BUILD_TESTS`).
-- `scripts/build.sh` — WSL/Linux GCC + Ninja build and test script.
+- `CMakePresets.json` — shared configure, build and test presets for WSL/Linux (Clang 18 + Ninja) and
+  Windows (Visual Studio 2022 MSVC ARM64).
 
 ### **Build**
-WSL/Linux (GCC, Ninja, warnings as errors):
-`scripts/build.sh` (from WSL bash, e.g. `bash scripts/build.sh`; pass a regex such as `'^oh_hashtable$'` to filter
-CTest). This configures `build/wsl` with `-DOH_WARNINGS_AS_ERRORS=ON`, builds the static library `op_hashtable`, and
-runs CTest with two tests: `oh_hashtable` (normal build) and `oh_hashtable_inject` (library built with `malloc`/`calloc`
-replaced by failing test interposers to cover allocation-failure paths).
+The presets use Clang 18 + Ninja on WSL/Linux and Visual Studio 2022 MSVC ARM64 on Windows, with warnings
+treated as errors. Both platforms expect the pinned dependency prefix provisioned by the sibling
+`xmpp-build` repository: run `../xmpp-build/scripts/provision-deps.sh` in WSL/Linux
+(`$HOME/.local/xmpp-deps`) or `../xmpp-build/scripts/provision-deps.ps1` on Windows
+(`C:\Users\Olivi\Dev\deps\msvc-arm64`). `op_hashtable` itself has no external dependencies.
+
+WSL/Linux (from WSL bash):
+```sh
+cmake --preset linux-debug
+cmake --build --preset linux-debug
+ctest --preset linux-debug --output-on-failure
+```
+The other Linux presets are `linux-release` (asserts kept on), `linux-asan` (ASan+UBSan) and `linux-tsan`
+(TSan); substitute the preset name in all three commands. The build produces the static library
+`op_hashtable` and CTest runs two tests: `oh_hashtable` (normal build) and `oh_hashtable_inject` (library
+built with `malloc`/`calloc` replaced by failing test interposers to cover allocation-failure paths).
 
 Windows (MSVC ARM64, from PowerShell):
 ```powershell
-cmake -S . -B build-win -G "Visual Studio 17 2022" -A ARM64 -DOH_WARNINGS_AS_ERRORS=ON
-cmake --build build-win --config Debug
-ctest --test-dir build-win -C Debug --output-on-failure
+cmake --preset win-debug
+cmake --build --preset win-debug
+ctest --preset win-debug --output-on-failure
 ```
 
 On POSIX the per-table seed comes from `getrandom()` with a `/dev/urandom` fallback, so no extra linker flags are
