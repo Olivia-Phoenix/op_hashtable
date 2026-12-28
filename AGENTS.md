@@ -16,9 +16,18 @@ C11 static hash table library (target `op_hashtable`), local-only repo, no remot
   `../xmpp-build/scripts/run-tests.sh` / `run-tests.ps1`.
   The per-table seed uses `BCryptGenRandom`, so the `op_hashtable` target links
   `bcrypt` PRIVATE on Windows.
+- **Internal design invariants:** open addressing with linear probing over
+  `op_hasht_slot { uint64_t hash; unsigned char *block; }` (16 bytes; `hash == 0`
+  is empty and stored hashes are never zero). The table grows when the next
+  insert would exceed 50% load; deletion uses backward-shift with no tombstones.
+  Each entry block is `[size_t keylen][size_t vallen][key bytes][pad][value]`
+  with the value at a `max_align_t` offset; blocks never move on rehash, so value
+  pointers survive growth. The seeded word hash is `op_hashtable_internal_hash`;
+  the FNV-1a/mix64 helpers are legacy test utilities only.
 - **Tests:** `oh_hashtable` (normal build) and `oh_hashtable_inject` (library
   object rebuilt with `malloc`/`calloc` replaced by failing test interposers for
-  allocation-failure paths).
+  allocation-failure paths). White-box tests cover probe-cluster deletion across
+  wraparound, rehash allocation failure, seed preservation, and value alignment.
 - **Consumer pattern:** set `OP_HASHTABLE_DIR` (default `../op_hashtable`), guard
   with `if(NOT TARGET op_hashtable)`, set `OH_BUILD_TESTS OFF`, `add_subdirectory`
   into the consumer's binary dir, then link `op_hashtable` PRIVATE. `OH_BUILD_TESTS`

@@ -31,7 +31,7 @@
 
 _Static_assert(sizeof(op_hasht_base) <= 64, "base must stay in one cache line");
 _Static_assert(offsetof(op_hasht_base, slots) + sizeof(op_hasht_slot *) <= 32,
-               "hot bucket fields must stay in the first 32 bytes");
+               "hot table fields must stay in the first 32 bytes");
 _Static_assert(sizeof(op_hasht_slot) == 16, "a slot must stay 16 bytes");
 
 /* Every entry owns one malloc block: [keylen][vallen][key bytes][pad][value].

@@ -1,8 +1,8 @@
 ### **Project Summary**
 `op_hashtable` is a lightweight, high-performance, and memory-efficient hash table implementation in C, featuring
 **dynamic self-growing** capabilities. Designed to minimize memory fragmentation and allocation overhead, it
-automatically adjusts its internal buckets as elements are added, ensuring minimal wasted space while maintaining
-optimal hash table density for fast lookups.
+automatically grows its internal slot array as elements are added, keeping probe lengths short while maintaining
+compact 16-byte slots for fast lookups.
 
 ---
 
@@ -17,7 +17,7 @@ optimal hash table density for fast lookups.
 cache locality and avoiding expensive modulo operations. Deletion uses backward-shift so no tombstones accumulate.
    - Uses joined allocations to minimize memory fragmentation: each entry is one block holding a small length
 header, the key bytes and the 16-byte-aligned value. Slots hold only the full seeded hash and a block pointer.
-   - Randomizes bucket placement per table with an OS-provided 64-bit seed folded into a word-at-a-time
+   - Randomizes slot placement per table with an OS-provided 64-bit seed folded into a word-at-a-time
 key hash, preventing hash flooding without a separate finalizer pass.
    - Supports **amortized constant-time average complexity** for insertions, deletions, and lookups (O(1)).
 
@@ -125,10 +125,13 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
 ### **Why This Matters**
-- **Reduced Fragmentation**: Self-growing avoids fragmented memory allocations.
-- **Faster Lookups**: Low load factor minimizes collisions and ensures cache-friendly probing.
-- **Minimal Boilerplate**: No need for custom hash functions for common types (strings handled via pointer
-hashing).
-- **Efficient Memory Usage**: Optional compression feature for large tables significantly reduces memory overhead.
+- **Reduced Fragmentation**: Each entry is a single joined key/value allocation; the table itself is one flat
+slot array.
+- **Faster Lookups**: A maximum 50% load factor keeps linear-probe clusters short, and 16-byte slots put four
+candidates on every cache line.
+- **Minimal Boilerplate**: Byte-string keys are hashed directly with a per-table-seeded hash; no custom hash
+function is required for the common cases.
+- **Efficient Memory Usage**: Slots are 16 bytes each and growth rehashes only the slot array, not the stored
+key/value blocks.
 
 For detailed technical specs, see the [GitHub repository](https://github.com/olivia-phoenix/op_hashtable).

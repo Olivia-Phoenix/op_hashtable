@@ -9,7 +9,7 @@
 
 _Static_assert(sizeof(op_hasht_base) <= 64, "base must stay in one cache line");
 _Static_assert(offsetof(op_hasht_base, slots) + sizeof(op_hasht_slot *) <= 32,
-               "hot bucket fields must stay in the first 32 bytes");
+               "hot table fields must stay in the first 32 bytes");
 
 /* Allocation interposers. The failure-injection build compiles hashtable.c with
    -Dmalloc=op_test_malloc -Dcalloc=op_test_calloc; these definitions stay in
@@ -84,7 +84,7 @@ static void test_core(void) {
 
   assert(ht != NULL);
 
-  /* 100 inserts force several rehashes of the 16-bucket table. */
+  /* 100 inserts force several rehashes of the 16-slot table. */
   for (int i = 0; i < 100; i++) {
     snprintf(key, sizeof key, "Key %d", i);
     snprintf(val, sizeof val, "Value %d", i);
@@ -249,6 +249,22 @@ static void test_aligned_value(void) {
   assert(*(int *)got == 0x12345678);
   assert(((uintptr_t)got % _Alignof(int)) == 0);
 
+  /* Every key length through the 8/4-byte hash steps and the block padding
+     boundaries must still land the value on an int-aligned address. */
+  for (size_t klen = 0; klen <= 40; klen++) {
+    unsigned char key[40];
+    int value2 = (int)(0x2000 + klen);
+    for (size_t i = 0; i < klen; i++) {
+      key[i] = (unsigned char)(i + 1);
+    }
+    assert(op_hashtable_add_b(ht, key, klen, &value2, sizeof value2) == 0);
+    got = op_hashtable_get_key_b(ht, key, klen, &vallen);
+    assert(got != NULL);
+    assert(vallen == sizeof value2);
+    assert(*(int *)got == value2);
+    assert(((uintptr_t)got % _Alignof(int)) == 0);
+  }
+
   op_hashtable_destroy(ht);
 }
 
@@ -348,7 +364,7 @@ static void test_length_overflow(void) {
   assert(rv == -1);
 
   /* valuelen == SIZE_MAX leaves no room for the key: reject it before any
-     node lookup or allocation. */
+     table lookup or allocation. */
   rv = op_hashtable_add_internal(ht, (const unsigned char *)"m", 1,
     (const unsigned char *)"v", SIZE_MAX, 2);
   assert(rv == -1);
@@ -389,7 +405,7 @@ static void test_create_alloc_failure(void) {
 
   /* op_test_calloc_calls is cumulative across main(), so reset it before
      arming an absolute failure index: the first calloc creates the base
-     struct and the second creates the node table. */
+     struct and the second creates the slot array. */
   op_test_calloc_calls = 0;
   op_test_fail_calloc_at = 2;
 
@@ -398,7 +414,7 @@ static void test_create_alloc_failure(void) {
   op_test_fail_calloc_at = 0; /* disarm immediately after the call */
 
   if (op_test_calloc_calls > 0) {
-    /* Failure-injection build: the node-table calloc failed, so create must
+    /* Failure-injection build: the slot-array calloc failed, so create must
        return NULL. The base struct must be freed too, otherwise LeakSanitizer
        reports the lost allocation at process exit. */
     assert(ht == NULL);
@@ -545,6 +561,7 @@ static void test_probe_cluster_delete(void) {
   assert(op_hashtable_del_s(ht, base) == 0);
   assert(hb->numentries == 4);
   assert(op_hashtable_get_key_s(ht, base, NULL) == NULL);
+  assert(op_hashtable_del_s(ht, base) < 0); /* deleting a miss reports -1 */
   for (int i = 0; i < 4; i++) {
     assert(strcmp((char *)op_hashtable_get_key_s(ht, keys[i], NULL), "v") == 0);
   }
@@ -636,27 +653,77 @@ static void test_rehash_alloc_failure_keeps_table_consistent(void) {
   op_hashtable_destroy(ht);
 }
 
+static void test_grow_delete_reinsert(void) {
+  void *ht = op_hashtable_create();
+  enum { N = 512 };
+  static char keys[N][16];
+  size_t vallen = 0;
+
+  assert(ht != NULL);
+  for (int round = 0; round < 4; round++) {
+    for (int i = 0; i < N; i++) {
+      snprintf(keys[i], sizeof keys[i], "g%d-%d", round, i);
+      assert(op_hashtable_add_s(ht, keys[i], "v", sizeof("v")) == 0);
+    }
+    assert(op_hashtable_entry_count(ht) == N);
+
+    /* Delete every other key from a populated, grown table. */
+    for (int i = 0; i < N; i += 2) {
+      assert(op_hashtable_del_s(ht, keys[i]) == 0);
+    }
+    assert(op_hashtable_entry_count(ht) == N / 2);
+    for (int i = 0; i < N; i++) {
+      void *got = op_hashtable_get_key_s(ht, keys[i], &vallen);
+      if (i % 2 == 0) {
+        assert(got == NULL);
+        assert(op_hashtable_del_s(ht, keys[i]) < 0);
+      } else {
+        assert(got != NULL);
+        assert(strcmp((char *)got, "v") == 0);
+        assert(vallen == sizeof("v"));
+      }
+    }
+
+    for (int i = 1; i < N; i += 2) {
+      assert(op_hashtable_del_s(ht, keys[i]) == 0);
+    }
+    assert(op_hashtable_entry_count(ht) == 0);
+  }
+  op_hashtable_destroy(ht);
+}
+
 static void test_seed_preserved_across_rehash(void) {
   void *ht = op_hashtable_create();
   op_hasht_base *hb = (op_hasht_base *)ht;
   char keys[9][16];
   uint64_t seed_before;
   size_t mask_before;
+  void *value_before;
 
   assert(ht != NULL);
   seed_before = hb->seed;
   mask_before = hb->entries_mask;
+  value_before = NULL;
 
   for (int i = 0; i < 9; i++) {
     snprintf(keys[i], sizeof keys[i], "key%d", i);
     assert(op_hashtable_add_s(ht, keys[i], "v", sizeof("v")) == 0);
+    if (i == 0) {
+      value_before = op_hashtable_get_key_s(ht, keys[0], NULL);
+      assert(value_before != NULL);
+    }
   }
   assert(hb->entries_mask != mask_before); /* rehash happened */
   assert(hb->seed == seed_before);
 
   assert(op_hashtable_entry_count(ht) == 9);
   for (int i = 0; i < 9; i++) {
-    assert(strcmp((char *)op_hashtable_get_key_s(ht, keys[i], NULL), "v") == 0);
+    void *got = op_hashtable_get_key_s(ht, keys[i], NULL);
+    assert(strcmp((char *)got, "v") == 0);
+    if (i == 0) {
+      /* Rehashing only moves slots; the key/value block never moves. */
+      assert(got == value_before);
+    }
   }
   op_hashtable_destroy(ht);
 }
@@ -718,6 +785,7 @@ int main(void) {
   test_overwrite_aliases_stored_pointers();
   test_null_handles_and_values();
   test_probe_cluster_delete();
+  test_grow_delete_reinsert();
   test_rehash_alloc_failure_keeps_table_consistent();
   test_seed_preserved_across_rehash();
   test_hash_mix_vectors();
