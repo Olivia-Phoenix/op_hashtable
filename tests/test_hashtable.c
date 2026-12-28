@@ -176,6 +176,19 @@ static void test_cross_family(void) {
     assert(hash_s == hash_b);
   }
 
+  /* The table's seeded word hash is deterministic, seed-dependent and
+     sensitive to the trailing byte. */
+  {
+    const unsigned char *k = (const unsigned char *)key;
+    size_t klen = strlen(key) + 1;
+    uint64_t h1 = op_hashtable_internal_hash(k, klen, UINT64_C(0x1234));
+    uint64_t h2 = op_hashtable_internal_hash(k, klen, UINT64_C(0x1234));
+    uint64_t h3 = op_hashtable_internal_hash(k, klen, UINT64_C(0x1235));
+    assert(h1 == h2);
+    assert(h1 != h3);
+    assert(op_hashtable_internal_hash(k, klen - 1, UINT64_C(0x1234)) != h1);
+  }
+
   /* `_s` stores strlen + 1 bytes including the NUL; `_b` with the same
      length must find it and report the value length. */
   assert(op_hashtable_add_s(ht, key, value, sizeof value) == 0);
@@ -288,17 +301,14 @@ static void test_failed_add_keeps_table_consistent(void) {
 
   assert(ht != NULL);
   assert(op_hashtable_add_s(ht, "base", "v", sizeof("v")) == 0);
-  base_hash = op_hashtable_internal_fnv1a(
-      (const unsigned char *)"base", sizeof("base"));
-  base_index = (size_t)op_hashtable_internal_mix64(base_hash, hb->seed) &
-               hb->entries_mask;
+  base_hash = op_hashtable_internal_hash(
+      (const unsigned char *)"base", sizeof("base"), hb->seed);
+  base_index = (size_t)base_hash & hb->entries_mask;
   for (int i = 0; i < 10000; i++) {
     snprintf(collide, sizeof collide, "c%d", i);
-    if (((size_t)op_hashtable_internal_mix64(
-             op_hashtable_internal_fnv1a((const unsigned char *)collide,
-                                         strlen(collide) + 1),
-             hb->seed) &
-         hb->entries_mask) == base_index) {
+    if (((size_t)(op_hashtable_internal_hash((const unsigned char *)collide,
+                                             strlen(collide) + 1, hb->seed) &
+                  hb->entries_mask)) == base_index) {
       found = 1;
       break;
     }
@@ -483,20 +493,77 @@ static size_t find_bucket_colliders(op_hasht_base *hb, const char *base,
   size_t found = 0;
   char candidate[32];
 
-  target = (size_t)op_hashtable_internal_mix64(
-      op_hashtable_internal_fnv1a((const unsigned char *)base, strlen(base) + 1),
-      hb->seed) & hb->entries_mask;
+  target = (size_t)op_hashtable_internal_hash(
+      (const unsigned char *)base, strlen(base) + 1, hb->seed) & hb->entries_mask;
   for (int i = 0; i < 100000 && found < want; i++) {
     snprintf(candidate, sizeof candidate, "c%d", i);
-    if (((size_t)op_hashtable_internal_mix64(
-             op_hashtable_internal_fnv1a((const unsigned char *)candidate,
-                                         strlen(candidate) + 1),
-             hb->seed) & hb->entries_mask) == target) {
+    if (((size_t)(op_hashtable_internal_hash((const unsigned char *)candidate,
+                                             strlen(candidate) + 1,
+                                             hb->seed) & hb->entries_mask)) ==
+        target) {
       memcpy(out[found], candidate, sizeof candidate);
       found++;
     }
   }
   return found;
+}
+
+static void test_extended_slot_recycle(void) {
+  void *ht = op_hashtable_create();
+  op_hasht_base *hb = (op_hasht_base *)ht;
+  char keys[5][32];
+  size_t mask_before;
+
+  assert(ht != NULL);
+  assert(op_hashtable_add_s(ht, "base", "v", sizeof("v")) == 0);
+  assert(find_bucket_colliders(hb, "base", keys, 5) == 5);
+  mask_before = hb->entries_mask;
+
+  for (int i = 0; i < 4; i++) {
+    assert(op_hashtable_add_s(ht, keys[i], "v", sizeof("v")) == 0);
+  }
+  assert(hb->numextended == hb->maxextended);
+  assert(hb->extfree == NULL);
+
+  /* Deleting an overflow entry returns its slot to the free list. */
+  assert(op_hashtable_del_s(ht, keys[0]) == 0);
+  assert(hb->numextended == hb->maxextended - 1);
+  assert(hb->extfree != NULL);
+
+  /* The next colliding insert reuses that slot without rehashing. */
+  assert(op_hashtable_add_s(ht, keys[4], "w", sizeof("w")) == 0);
+  assert(hb->entries_mask == mask_before);
+  assert(hb->numextended == hb->maxextended);
+  assert(hb->extfree == NULL);
+  assert(op_hashtable_get_key_s(ht, keys[0], NULL) == NULL);
+  assert(strcmp((char *)op_hashtable_get_key_s(ht, keys[4], NULL), "w") == 0);
+
+  /* Deleting the primary entry promotes its chained neighbour and recycles
+     the neighbour's overflow slot. */
+  assert(op_hashtable_del_s(ht, "base") == 0);
+  assert(hb->numentries == 4);
+  assert(hb->numextended == hb->maxextended - 1);
+  assert(hb->extfree != NULL);
+  for (int i = 1; i < 5; i++) {
+    assert(strcmp((char *)op_hashtable_get_key_s(ht, keys[i], NULL),
+                  i == 4 ? "w" : "v") == 0);
+  }
+
+  /* Drain and refill: all four overflow slots must be reusable. */
+  for (int i = 1; i < 5; i++) {
+    assert(op_hashtable_del_s(ht, keys[i]) == 0);
+  }
+  assert(op_hashtable_entry_count(ht) == 0);
+  assert(hb->numextended == 0);
+  assert(hb->entries_mask == mask_before);
+  assert(op_hashtable_add_s(ht, "base", "v", sizeof("v")) == 0);
+  for (int i = 0; i < 4; i++) {
+    assert(op_hashtable_add_s(ht, keys[i], "v", sizeof("v")) == 0);
+  }
+  assert(hb->entries_mask == mask_before);
+  assert(hb->numentries == 5);
+  assert(hb->numextended == hb->maxextended);
+  op_hashtable_destroy(ht);
 }
 
 static void test_rehash_alloc_failure_keeps_table_consistent(void) {
@@ -589,6 +656,24 @@ static void test_hash_mix_vectors(void) {
          UINT64_C(0x8f780810af31a493));
 }
 
+static void test_word_hash_lengths(void) {
+  unsigned char buf[48];
+  unsigned char alt[48];
+  for (size_t len = 0; len <= 40; len++) {
+    for (size_t i = 0; i < len; i++) {
+      buf[i] = (unsigned char)(i * 37u + (unsigned)len);
+      alt[i] = buf[i];
+    }
+    uint64_t h = op_hashtable_internal_hash(buf, len, UINT64_C(0xabcdef));
+    assert(h == op_hashtable_internal_hash(alt, len, UINT64_C(0xabcdef)));
+    assert(h != op_hashtable_internal_hash(buf, len, UINT64_C(0xabcdee)));
+    if (len > 0) {
+      alt[len - 1] ^= 1u;
+      assert(h != op_hashtable_internal_hash(alt, len, UINT64_C(0xabcdef)));
+    }
+  }
+}
+
 static void test_table_seeds_are_distinct(void) {
   void *a = op_hashtable_create();
   void *b = op_hashtable_create();
@@ -616,9 +701,11 @@ int main(void) {
   test_null_keys();
   test_overwrite_aliases_stored_pointers();
   test_null_handles_and_values();
+  test_extended_slot_recycle();
   test_rehash_alloc_failure_keeps_table_consistent();
   test_seed_preserved_across_rehash();
   test_hash_mix_vectors();
+  test_word_hash_lengths();
   test_table_seeds_are_distinct();
   return 0;
 }

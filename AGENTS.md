@@ -7,7 +7,8 @@ C11 static hash table library (target `op_hashtable`), local-only repo, no remot
   `src/op_hashtable_internal.h` holds the private structs, hash constants and
   helpers, included only by `src/op_hashtable.c` and `tests/test_hashtable.c`;
   `src/op_hashtable.c` is the implementation; `tests/test_hashtable.c` is the
-  white-box test suite.
+  white-box test suite; `bench/bench_hashtable.c` is the black-box benchmark
+  harness (built only with `-DOH_BUILD_BENCHMARKS=ON`, not registered with CTest).
 - **Presets:** `linux-debug`, `linux-release`, `linux-asan`, `linux-tsan` and
   `win-debug`, all with `OH_WARNINGS_AS_ERRORS=ON`. From the repo: `cmake --preset <p>`,
   `cmake --build --preset <p>`, `ctest --preset <p> --output-on-failure`

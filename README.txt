@@ -16,8 +16,8 @@ optimal hash table density for fast lookups.
    - Uses a **power-of-two resize strategy** for collision resolution, leveraging CPU cache locality and avoiding
 expensive modulo operations.
    - Uses joined allocations to minimize memory fragmentation and maximize linear accesses to memory.
-   - Randomizes bucket placement per table with an OS-provided 64-bit seed mixed through a branchless, inlined
-fmix64 finalizer, preventing hash flooding while keeping FNV-1a as the public key hash.
+   - Randomizes bucket placement per table with an OS-provided 64-bit seed folded into a word-at-a-time
+key hash, preventing hash flooding without a separate finalizer pass.
    - Supports **amortized constant-time average complexity** for insertions, deletions, and lookups (O(1)).
 
 3. **Memory Efficiency**:
@@ -46,8 +46,9 @@ fmix64 finalizer, preventing hash flooding while keeping FNV-1a as the public ke
 - `src/op_hashtable_internal.h` — private structs, hash constants and internal declarations; not installed, and only
   the library source and its tests include it.
 - `tests/test_hashtable.c` — white-box test suite.
+- `bench/bench_hashtable.c` — black-box benchmark harness (built only when `OH_BUILD_BENCHMARKS=ON`).
 - `CMakeLists.txt` — CMake build and CTest definitions (`op_hashtable` target; options `OH_WARNINGS`,
-  `OH_WARNINGS_AS_ERRORS`, `OH_BUILD_TESTS`).
+  `OH_WARNINGS_AS_ERRORS`, `OH_BUILD_TESTS`, `OH_BUILD_BENCHMARKS`).
 - `CMakePresets.json` — shared configure, build and test presets for WSL/Linux (Clang 18 + Ninja) and
   Windows (Visual Studio 2022 MSVC ARM64).
 
@@ -69,6 +70,16 @@ The other Linux presets are `linux-release` (asserts kept on), `linux-asan` (ASa
 `op_hashtable` and CTest runs two tests: `oh_hashtable` (normal build) and `oh_hashtable_inject` (library
 built with `malloc`/`calloc` replaced by failing test interposers to cover allocation-failure paths).
 Focused test: `ctest --preset linux-debug -R '^oh_hashtable$'`.
+
+Benchmark harness (not built by default):
+```sh
+cmake --preset linux-release -DOH_BUILD_BENCHMARKS=ON
+cmake --build --preset linux-release
+./build/linux-release/bench_hashtable --workload all
+```
+`--help` lists the options; `--n`, `--keylen`, `--vallen`, `--rounds`, `--seed` and `--api s|b` vary the
+workload. Workloads: `insert`, `get_hit_seq`, `get_hit_rand`, `get_miss`, `overwrite`, `iterate`,
+`delete`, `churn`.
 
 Windows (MSVC ARM64, from PowerShell):
 ```powershell

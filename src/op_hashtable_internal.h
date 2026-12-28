@@ -23,6 +23,7 @@ typedef struct OP_HASHTABLE_BASE {
   size_t maxentries;
   size_t numextended;
   size_t maxextended;
+  op_hasht_node *extfree;
 } op_hasht_base;
 
 #define op_hash_offset_basis 0xcbf29ce484222325ull
@@ -40,6 +41,14 @@ static inline uint64_t op_hashtable_internal_mix64(uint64_t keyhash, uint64_t se
 
 /* Internal functions. These functions are unstable and are not part of the
    public interface; do not use them outside this library and its tests. */
+
+/* Seeded word-at-a-time key hash used for bucket placement. The result is
+   already mixed with the table seed; a bucket is hash & entries_mask. */
+uint64_t op_hashtable_internal_hash(const unsigned char *key, size_t keylen,
+                                    uint64_t seed);
+
+/* Legacy FNV-1a helpers and the MurmurHash3 finalizer, kept for the
+   white-box tests. The table itself no longer uses them. */
 uint64_t op_hashtable_internal_fnv1a(const unsigned char *input_str, size_t length);
 uint64_t op_hashtable_internal_fnv1a_s(const unsigned char *input_str, size_t *length);
 void op_hashtable_internal_diag_dump(void *htable);

@@ -34,7 +34,24 @@ _Static_assert(offsetof(op_hasht_base, entries) + sizeof(op_hasht_node *) <= 32,
                "hot bucket fields must stay in the first 32 bytes");
 
 static inline size_t op_bucket_index(const op_hasht_base *ht, uint64_t keyhash) {
-  return (size_t)op_hashtable_internal_mix64(keyhash, ht->seed) & ht->entries_mask;
+  return (size_t)(keyhash & ht->entries_mask);
+}
+
+/* Link every unused overflow slot into the collision-table free list. Free
+   slots are chained through their next pointer; their key is NULL. */
+static void op_extfree_init(op_hasht_base *ht) {
+  ht->extfree = NULL;
+  for (size_t i = ht->maxentries; i < ht->maxentries + ht->maxextended; i++) {
+    op_hasht_node *slot = &ht->entries[i];
+    slot->next = ht->extfree;
+    ht->extfree = slot;
+  }
+}
+
+static void op_extfree_push(op_hasht_base *ht, op_hasht_node *slot) {
+  slot->key = NULL;
+  slot->next = ht->extfree;
+  ht->extfree = slot;
 }
 
 #if !defined(_WIN32)
@@ -96,6 +113,86 @@ static uint64_t op_random_seed(void) {
   return seed;
 }
 
+/* Length scan for the `_s` entry points. Unrolled four bytes at a time, with
+   each byte only read after the previous bytes proved non-NUL, so it never
+   reads past the terminator. Kept as a loop rather than a libc strlen call:
+   call overhead and callee-saved spills around strlen cost more than the
+   scan itself for short keys. */
+static inline size_t op_strlen_bytes(const unsigned char *s) {
+  const unsigned char *p = s;
+  for (;;) {
+    if (p[0] == 0) return (size_t)(p - s);
+    if (p[1] == 0) return (size_t)(p + 1 - s);
+    if (p[2] == 0) return (size_t)(p + 2 - s);
+    if (p[3] == 0) return (size_t)(p + 3 - s);
+    p += 4;
+  }
+}
+
+static inline uint64_t op_rotl64(uint64_t x, unsigned int r) {
+  return (x << r) | (x >> (64u - r));
+}
+
+static inline uint64_t op_load64(const unsigned char *p) {
+  uint64_t v;
+  memcpy(&v, p, sizeof v);
+  return v;
+}
+
+static inline uint32_t op_load32(const unsigned char *p) {
+  uint32_t v;
+  memcpy(&v, p, sizeof v);
+  return v;
+}
+
+/* Seeded word-at-a-time hash. Handles eight bytes per iteration, four bytes
+   next, then a small tail; a final avalanche spreads the result into the low
+   bits used by the power-of-two bucket mask. Identical bytes and length give
+   identical hashes regardless of the caller's API family, and the per-table
+   seed makes bucket placement unpredictable to remote input. */
+uint64_t op_hashtable_internal_hash(const unsigned char *key, size_t keylen,
+                                    uint64_t seed) {
+  const uint64_t p1 = 0x9E3779B185EBCA87ULL;
+  const uint64_t p2 = 0xC2B2AE3D27D4EB4FULL;
+  const uint64_t p3 = 0x165667B19E3779F9ULL;
+  uint64_t h = seed ^ ((uint64_t)keylen * p1);
+  const unsigned char *p = key;
+  size_t len = keylen;
+
+  while (len >= 8) {
+    uint64_t k = op_load64(p) * p2;
+    h ^= k;
+    h = op_rotl64(h, 27) * p1 + p3;
+    p += 8;
+    len -= 8;
+  }
+  if (len >= 4) {
+    h ^= (uint64_t)op_load32(p) * p1;
+    h = op_rotl64(h, 23) * p2;
+    p += 4;
+    len -= 4;
+  }
+  if (len > 0) {
+    uint64_t tail = 0;
+    if (len == 3) {
+      tail = ((uint64_t)p[2] << 16) | ((uint64_t)p[1] << 8) | (uint64_t)p[0];
+    } else if (len == 2) {
+      tail = ((uint64_t)p[1] << 8) | (uint64_t)p[0];
+    } else {
+      tail = (uint64_t)p[0];
+    }
+    h ^= tail * p3;
+    h = op_rotl64(h, 11) * p1;
+  }
+
+  h ^= h >> 33;
+  h *= p2;
+  h ^= h >> 29;
+  h *= p3;
+  h ^= h >> 32;
+  return h;
+}
+
 uint64_t op_hashtable_internal_fnv1a(const unsigned char *input_str, size_t length) {
 	uint64_t crc = op_hash_offset_basis;
 	
@@ -140,6 +237,7 @@ void *op_hashtable_create(void) {
     return NULL;
   }
   htbase->entries = nodetable;
+  op_extfree_init(htbase);
 
   uint64_t seed = op_random_seed();
   if (seed == 0) {
@@ -186,8 +284,8 @@ int op_hashtable_add_s(void *hashtable, const void *key, const void *value, size
   op_hasht_base* htbase = (op_hasht_base *) hashtable;
   const unsigned char *uckey = (const unsigned char *) key;
   const unsigned char *ucvalue = (const unsigned char *) value;
-  size_t keylen = 0;
-  uint64_t keyhash = op_hashtable_internal_fnv1a_s(uckey, &keylen);
+  size_t keylen = op_strlen_bytes(uckey) + 1;
+  uint64_t keyhash = op_hashtable_internal_hash(uckey, keylen, htbase->seed);
 
   return op_hashtable_add_internal(htbase, uckey, keylen, ucvalue, valuelen, keyhash);
 }
@@ -199,8 +297,8 @@ int op_hashtable_add_b(void *htable, const void *key, size_t keylen, const void 
 
   const unsigned char *uckey = (const unsigned char *) key;
   const unsigned char *ucvalue = (const unsigned char *) value;
-  uint64_t keyhash = op_hashtable_internal_fnv1a(uckey, keylen); //Hash the key
   op_hasht_base* htbase = (op_hasht_base *) htable;
+  uint64_t keyhash = op_hashtable_internal_hash(uckey, keylen, htbase->seed);
 
   return op_hashtable_add_internal(htbase, uckey, keylen, ucvalue, valuelen, keyhash);
 }
@@ -279,18 +377,50 @@ op_hasht_node *op_hashtable_internal_allocate_empty(op_hasht_base *htbase, uint6
     }
     return op_hashtable_internal_allocate_empty(htbase, keyhash, key, keylen); //And try again
   }
-  //Otherwise, loop through the collision table looking for an empty entry
-  for (size_t i=htbase->maxentries; i < (htbase->maxentries+htbase->maxextended); i++) {
-    candidate = &htbase->entries[i];
-    if (candidate->key == NULL) { //If we find one, add it to the chain
-      prev->next=candidate;
-      htbase->numentries++; //update the counters
-      htbase->numextended++;
-      candidate->next = NULL;
-      return candidate; //and return that entry
-    }
+  //Otherwise, take the next free slot from the collision-table free list
+  if (htbase->extfree == NULL) {
+    return NULL; //Should be unreachable while numextended < maxextended
   }
-  return NULL; //Should be unreachable
+  candidate = htbase->extfree;
+  htbase->extfree = candidate->next;
+  candidate->next = NULL;
+  prev->next = candidate;
+  htbase->numentries++; //update the counters
+  htbase->numextended++;
+  return candidate; //and return that entry
+}
+
+/* Compare two keys of equal length in 8- and 4-byte chunks without a libc
+   call. Early exits keep the loop scalar, so short-key comparisons do not
+   pull in the NEON setup and callee-saved spills that a vectorized loop
+   would need. */
+static inline int op_key_equal(const unsigned char *a, const unsigned char *b,
+                               size_t len) {
+  while (len >= 8) {
+    uint64_t x, y;
+    memcpy(&x, a, sizeof x);
+    memcpy(&y, b, sizeof y);
+    if (x != y) return 0;
+    a += 8;
+    b += 8;
+    len -= 8;
+  }
+  if (len >= 4) {
+    uint32_t x, y;
+    memcpy(&x, a, sizeof x);
+    memcpy(&y, b, sizeof y);
+    if (x != y) return 0;
+    a += 4;
+    b += 4;
+    len -= 4;
+  }
+  while (len > 0) {
+    if (*a != *b) return 0;
+    a++;
+    b++;
+    len--;
+  }
+  return 1;
 }
 
 int op_hashtable_internal_check_eq(op_hasht_node *candidate, uint64_t keyhash,
@@ -301,7 +431,7 @@ int op_hashtable_internal_check_eq(op_hasht_node *candidate, uint64_t keyhash,
   if (candidate->keylen != keylen) { //If it's not the same hash or length, it can't match
     return 0;
   }
-  return (memcmp(candidate->key, key, keylen) == 0); //Otherwise, do the slow compare for safety
+  return op_key_equal(candidate->key, key, keylen);
 }
 
 int op_hashtable_internal_rehash(op_hasht_base *hasht) {
@@ -319,6 +449,7 @@ int op_hashtable_internal_rehash(op_hasht_base *hasht) {
   if (!temp_base.entries) {
     return -1;
   }
+  op_extfree_init(&temp_base);
 
   //Move the old entries over to the new entries list
   //Go through the entire array including the collisions table
@@ -351,16 +482,17 @@ int op_hashtable_internal_rehash(op_hasht_base *hasht) {
   hasht->entries_mask = temp_base.entries_mask;
   hasht->seed = temp_base.seed;
   hasht->entries = temp_base.entries;
+  hasht->extfree = temp_base.extfree;
 
   return 0;
 }
 
 void *op_hashtable_get_key_s(void *hasht, const void *key, size_t *vallen) {
   if (hasht == NULL || key == NULL) return NULL;
-  size_t keylen = 0;
   op_hasht_base *htbase = (op_hasht_base *)hasht;
   const unsigned char *uckey = (const unsigned char *) key;
-  uint64_t keyhash = op_hashtable_internal_fnv1a_s(uckey, &keylen);
+  size_t keylen = op_strlen_bytes(uckey) + 1;
+  uint64_t keyhash = op_hashtable_internal_hash(uckey, keylen, htbase->seed);
   return (void *)op_hashtable_get_key_internal(htbase, uckey, keylen, keyhash, vallen);
 }
 
@@ -369,7 +501,7 @@ void *op_hashtable_get_key_b(void *hasht, const void *key,
   if (hasht == NULL || key == NULL) return NULL;
   op_hasht_base *htbase = (op_hasht_base *)hasht;
   const unsigned char *uckey = (const unsigned char *) key;
-  uint64_t keyhash = op_hashtable_internal_fnv1a(uckey, keylen);
+  uint64_t keyhash = op_hashtable_internal_hash(uckey, keylen, htbase->seed);
   return (void *)op_hashtable_get_key_internal(htbase, uckey, keylen, keyhash, vallen);
 }
 
@@ -394,10 +526,10 @@ unsigned char *op_hashtable_get_key_internal(op_hasht_base *htbase, const unsign
 
 int op_hashtable_del_s(void *hashtable, const void *key) {
   if (hashtable == NULL || key == NULL) return -1;
-  size_t keylen = 0;
   const unsigned char *uckey = (const unsigned char *) key;
   op_hasht_base *htbase = (op_hasht_base *)hashtable;
-  uint64_t keyhash = op_hashtable_internal_fnv1a_s(uckey, &keylen);
+  size_t keylen = op_strlen_bytes(uckey) + 1;
+  uint64_t keyhash = op_hashtable_internal_hash(uckey, keylen, htbase->seed);
 
   return op_hashtable_delete_entry_internal(htbase, uckey, keylen, keyhash);
 }
@@ -406,7 +538,7 @@ int op_hashtable_del_b(void *hashtable, const void *key, size_t keylen) {
   if (hashtable == NULL || key == NULL) return -1;
   const unsigned char *uckey = (const unsigned char *) key;
   op_hasht_base *htbase = (op_hasht_base *)hashtable;
-  uint64_t keyhash = op_hashtable_internal_fnv1a(uckey, keylen);
+  uint64_t keyhash = op_hashtable_internal_hash(uckey, keylen, htbase->seed);
 
   return op_hashtable_delete_entry_internal(htbase, uckey, keylen, keyhash);
 }
@@ -451,13 +583,14 @@ int op_hashtable_delete_entry_internal(op_hasht_base *htbase, const unsigned cha
   //If we're in a overflow bucket and there's no one chained after us
   if ((prev != NULL) && (candidate->next == NULL)) {
     prev->next = NULL; //Just nuke the pointer to us
+    op_extfree_push(htbase, candidate); //and recycle the collision slot
     return 0; //and exit
   }
 
   //If we're in an overflow bucket in the middle of a chain
   if ((prev != NULL) && (candidate->next != NULL)) {
     prev->next = candidate->next; //Snap the pointer, cutting us out
-    candidate->next = NULL; //Nuke our own next pointer
+    op_extfree_push(htbase, candidate); //and recycle the collision slot
     return 0; //and exit
   }
 
@@ -468,9 +601,8 @@ int op_hashtable_delete_entry_internal(op_hasht_base *htbase, const unsigned cha
                                       //bucket we're copying
     *candidate=*next; //Copy over ourself
 
-    //zero collision buffer entry
-    next->key = NULL; //clean up after ourself
-    next->next = NULL;
+    //recycle the now-empty collision slot
+    op_extfree_push(htbase, next);
     return 0; //and return
   }
   return -2; //Can't happen
