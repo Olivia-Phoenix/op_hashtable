@@ -8,23 +8,25 @@ optimal hash table density for fast lookups.
 
 ### **Features**
 1. **Self-Growing Mechanism**:
-   - Internally manages bucket arrays, growing them to maintain a **low load factor**, balancing speed and memory
-     usage. The table only grows; memory is reclaimed when `destroy` is called.
-   - Structure limits preallocation of unused buckets, reducing memory footprint compared to fixed-size tables.
+   - Internally manages a slot array, doubling it when the next insert would push the load factor above 50%,
+     balancing probe length and memory usage. The table only grows; memory is reclaimed when `destroy` is called.
+   - Structure limits preallocation of unused slots, reducing memory footprint compared to fixed-size tables.
 
 2. **Performance Optimized**:
-   - Uses a **power-of-two resize strategy** for collision resolution, leveraging CPU cache locality and avoiding
-expensive modulo operations.
-   - Uses joined allocations to minimize memory fragmentation and maximize linear accesses to memory.
+   - Uses **open addressing with linear probing** over a power-of-two array of 16-byte slots, leveraging CPU
+cache locality and avoiding expensive modulo operations. Deletion uses backward-shift so no tombstones accumulate.
+   - Uses joined allocations to minimize memory fragmentation: each entry is one block holding a small length
+header, the key bytes and the 16-byte-aligned value. Slots hold only the full seeded hash and a block pointer.
    - Randomizes bucket placement per table with an OS-provided 64-bit seed folded into a word-at-a-time
 key hash, preventing hash flooding without a separate finalizer pass.
    - Supports **amortized constant-time average complexity** for insertions, deletions, and lookups (O(1)).
 
 3. **Memory Efficiency**:
    - Tracks and manages memory allocation to avoid leaks and ensure garbage-free operation.
-   - Compact design with minimal per-entry overhead. Creation allocates a minimum sized table (20 entries) and the table
-     grows when 25% of the entries are collisions. 
-   - The structure of the table eliminates the need to rehash entries when resizing.
+   - Compact design with minimal per-entry overhead. Creation allocates a 16-slot table; the slot array grows
+     when the load factor would exceed 50%.
+   - Resizing rehashes only the compact slot array; key/value blocks are not moved, so pointers returned before
+     a rehash remain valid.
 
 4. **Standard C Interface**:
    - C11 static library with one opaque public header (`include/op_hashtable.h`), no external dependencies.

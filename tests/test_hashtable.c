@@ -8,7 +8,7 @@
 #include <string.h>
 
 _Static_assert(sizeof(op_hasht_base) <= 64, "base must stay in one cache line");
-_Static_assert(offsetof(op_hasht_base, entries) + sizeof(op_hasht_node *) <= 32,
+_Static_assert(offsetof(op_hasht_base, slots) + sizeof(op_hasht_slot *) <= 32,
                "hot bucket fields must stay in the first 32 bytes");
 
 /* Allocation interposers. The failure-injection build compiles hashtable.c with
@@ -508,138 +508,154 @@ static size_t find_bucket_colliders(op_hasht_base *hb, const char *base,
   return found;
 }
 
-static void test_extended_slot_recycle(void) {
+static void test_probe_cluster_delete(void) {
   void *ht = op_hashtable_create();
   op_hasht_base *hb = (op_hasht_base *)ht;
-  char keys[5][32];
+  char base[32] = {0};
+  char keys[4][32];
   size_t mask_before;
+  int found_base = 0;
 
   assert(ht != NULL);
-  assert(op_hashtable_add_s(ht, "base", "v", sizeof("v")) == 0);
-  assert(find_bucket_colliders(hb, "base", keys, 5) == 5);
   mask_before = hb->entries_mask;
 
+  /* Find a base key that homes to the last slot so the collision cluster
+     wraps around the end of the slot array. */
+  for (int i = 0; i < 100000; i++) {
+    snprintf(base, sizeof base, "b%d", i);
+    if (((size_t)op_hashtable_internal_hash((const unsigned char *)base,
+                                            strlen(base) + 1, hb->seed) &
+         hb->entries_mask) == hb->entries_mask) {
+      found_base = 1;
+      break;
+    }
+  }
+  assert(found_base);
+  assert(find_bucket_colliders(hb, base, keys, 4) == 4);
+
+  assert(op_hashtable_add_s(ht, base, "v", sizeof("v")) == 0);
   for (int i = 0; i < 4; i++) {
     assert(op_hashtable_add_s(ht, keys[i], "v", sizeof("v")) == 0);
   }
-  assert(hb->numextended == hb->maxextended);
-  assert(hb->extfree == NULL);
+  assert(hb->numentries == 5);
+  assert(hb->entries_mask == mask_before); /* no rehash at this load */
 
-  /* Deleting an overflow entry returns its slot to the free list. */
-  assert(op_hashtable_del_s(ht, keys[0]) == 0);
-  assert(hb->numextended == hb->maxextended - 1);
-  assert(hb->extfree != NULL);
-
-  /* The next colliding insert reuses that slot without rehashing. */
-  assert(op_hashtable_add_s(ht, keys[4], "w", sizeof("w")) == 0);
-  assert(hb->entries_mask == mask_before);
-  assert(hb->numextended == hb->maxextended);
-  assert(hb->extfree == NULL);
-  assert(op_hashtable_get_key_s(ht, keys[0], NULL) == NULL);
-  assert(strcmp((char *)op_hashtable_get_key_s(ht, keys[4], NULL), "w") == 0);
-
-  /* Deleting the primary entry promotes its chained neighbour and recycles
-     the neighbour's overflow slot. */
-  assert(op_hashtable_del_s(ht, "base") == 0);
+  /* Deleting the home slot shifts the wrapped cluster back; every other key
+     must remain reachable. */
+  assert(op_hashtable_del_s(ht, base) == 0);
   assert(hb->numentries == 4);
-  assert(hb->numextended == hb->maxextended - 1);
-  assert(hb->extfree != NULL);
-  for (int i = 1; i < 5; i++) {
-    assert(strcmp((char *)op_hashtable_get_key_s(ht, keys[i], NULL),
-                  i == 4 ? "w" : "v") == 0);
+  assert(op_hashtable_get_key_s(ht, base, NULL) == NULL);
+  for (int i = 0; i < 4; i++) {
+    assert(strcmp((char *)op_hashtable_get_key_s(ht, keys[i], NULL), "v") == 0);
   }
 
-  /* Drain and refill: all four overflow slots must be reusable. */
-  for (int i = 1; i < 5; i++) {
+  /* Delete a middle member, then reinsert both removed keys. */
+  assert(op_hashtable_del_s(ht, keys[1]) == 0);
+  assert(hb->numentries == 3);
+  for (int i = 0; i < 4; i++) {
+    void *got = op_hashtable_get_key_s(ht, keys[i], NULL);
+    if (i == 1) {
+      assert(got == NULL);
+    } else {
+      assert(got != NULL && strcmp((char *)got, "v") == 0);
+    }
+  }
+  assert(op_hashtable_add_s(ht, base, "v", sizeof("v")) == 0);
+  assert(op_hashtable_add_s(ht, keys[1], "w", sizeof("w")) == 0);
+  assert(hb->numentries == 5);
+  assert(hb->entries_mask == mask_before);
+  assert(strcmp((char *)op_hashtable_get_key_s(ht, keys[1], NULL), "w") == 0);
+
+  /* Drain and refill: cluster deletions must not leave unusable slots. */
+  assert(op_hashtable_del_s(ht, base) == 0);
+  for (int i = 0; i < 4; i++) {
     assert(op_hashtable_del_s(ht, keys[i]) == 0);
   }
   assert(op_hashtable_entry_count(ht) == 0);
-  assert(hb->numextended == 0);
-  assert(hb->entries_mask == mask_before);
-  assert(op_hashtable_add_s(ht, "base", "v", sizeof("v")) == 0);
+  assert(hb->numentries == 0);
+  assert(op_hashtable_add_s(ht, base, "v", sizeof("v")) == 0);
   for (int i = 0; i < 4; i++) {
     assert(op_hashtable_add_s(ht, keys[i], "v", sizeof("v")) == 0);
   }
-  assert(hb->entries_mask == mask_before);
   assert(hb->numentries == 5);
-  assert(hb->numextended == hb->maxextended);
+  assert(hb->entries_mask == mask_before);
+  for (int i = 0; i < 4; i++) {
+    assert(op_hashtable_get_key_s(ht, keys[i], NULL) != NULL);
+  }
   op_hashtable_destroy(ht);
 }
 
 static void test_rehash_alloc_failure_keeps_table_consistent(void) {
   void *ht = op_hashtable_create();
   op_hasht_base *hb = (op_hasht_base *)ht;
-  char keys[5][32];
+  char keys[9][16];
   size_t calls_before;
   int rv;
 
   assert(ht != NULL);
-  assert(op_hashtable_add_s(ht, "base", "v", sizeof("v")) == 0);
-  assert(find_bucket_colliders(hb, "base", keys, 5) == 5);
-
-  /* Fill the collision table (maxextended == 4) with colliding keys. */
-  for (int i = 0; i < 4; i++) {
+  /* The initial 16-slot table holds 8 entries before the next insert must
+     grow it. */
+  for (int i = 0; i < 8; i++) {
+    snprintf(keys[i], sizeof keys[i], "k%d", i);
     assert(op_hashtable_add_s(ht, keys[i], "v", sizeof("v")) == 0);
   }
-  assert(op_hashtable_entry_count(ht) == 5);
-  assert(hb->numextended == hb->maxextended);
+  snprintf(keys[8], sizeof keys[8], "k%d", 8);
+  assert(op_hashtable_entry_count(ht) == 8);
+  assert(hb->entries_mask == 0x0f);
 
-  /* The next colliding insert must rehash, whose calloc we now fail. */
+  /* The ninth insert must rehash, whose calloc we now fail. */
   calls_before = op_test_calloc_calls;
   op_test_fail_calloc_at = calls_before + 1;
-  rv = op_hashtable_add_s(ht, keys[4], "w", sizeof("w"));
+  rv = op_hashtable_add_s(ht, keys[8], "w", sizeof("w"));
   op_test_fail_calloc_at = 0;
 
   if (op_test_calloc_calls > calls_before) {
     /* Failure-injection build: rehash calloc failed. The add must report
        failure, leave counts/lookups untouched, and free its staged block. */
     assert(rv == -1);
-    assert(op_hashtable_entry_count(ht) == 5);
+    assert(op_hashtable_entry_count(ht) == 8);
     assert(hb->entries_mask == 0x0f);
-    assert(strcmp((char *)op_hashtable_get_key_s(ht, "base", NULL), "v") == 0);
-    for (int i = 0; i < 4; i++) {
+    for (int i = 0; i < 8; i++) {
       assert(strcmp((char *)op_hashtable_get_key_s(ht, keys[i], NULL), "v") == 0);
     }
-    assert(op_hashtable_get_key_s(ht, keys[4], NULL) == NULL);
+    assert(op_hashtable_get_key_s(ht, keys[8], NULL) == NULL);
 
     /* Retrying with the failure disarmed must succeed. */
-    assert(op_hashtable_add_s(ht, keys[4], "w", sizeof("w")) == 0);
+    assert(op_hashtable_add_s(ht, keys[8], "w", sizeof("w")) == 0);
   } else {
     /* Canonical build: no interposer is active, so the rehash succeeds. */
     assert(rv == 0);
   }
 
-  assert(op_hashtable_entry_count(ht) == 6);
-  assert(strcmp((char *)op_hashtable_get_key_s(ht, "base", NULL), "v") == 0);
-  for (int i = 0; i < 4; i++) {
+  assert(op_hashtable_entry_count(ht) == 9);
+  assert(hb->entries_mask == 0x1f);
+  for (int i = 0; i < 8; i++) {
     assert(strcmp((char *)op_hashtable_get_key_s(ht, keys[i], NULL), "v") == 0);
   }
-  assert(strcmp((char *)op_hashtable_get_key_s(ht, keys[4], NULL), "w") == 0);
+  assert(strcmp((char *)op_hashtable_get_key_s(ht, keys[8], NULL), "w") == 0);
   op_hashtable_destroy(ht);
 }
 
 static void test_seed_preserved_across_rehash(void) {
   void *ht = op_hashtable_create();
   op_hasht_base *hb = (op_hasht_base *)ht;
-  char keys[5][32];
+  char keys[9][16];
   uint64_t seed_before;
   size_t mask_before;
 
   assert(ht != NULL);
-  assert(op_hashtable_add_s(ht, "base", "v", sizeof("v")) == 0);
-  assert(find_bucket_colliders(hb, "base", keys, 5) == 5);
   seed_before = hb->seed;
   mask_before = hb->entries_mask;
 
-  for (int i = 0; i < 5; i++) {
+  for (int i = 0; i < 9; i++) {
+    snprintf(keys[i], sizeof keys[i], "key%d", i);
     assert(op_hashtable_add_s(ht, keys[i], "v", sizeof("v")) == 0);
   }
   assert(hb->entries_mask != mask_before); /* rehash happened */
   assert(hb->seed == seed_before);
 
-  assert(op_hashtable_entry_count(ht) == 6);
-  assert(strcmp((char *)op_hashtable_get_key_s(ht, "base", NULL), "v") == 0);
-  for (int i = 0; i < 5; i++) {
+  assert(op_hashtable_entry_count(ht) == 9);
+  for (int i = 0; i < 9; i++) {
     assert(strcmp((char *)op_hashtable_get_key_s(ht, keys[i], NULL), "v") == 0);
   }
   op_hashtable_destroy(ht);
@@ -701,7 +717,7 @@ int main(void) {
   test_null_keys();
   test_overwrite_aliases_stored_pointers();
   test_null_handles_and_values();
-  test_extended_slot_recycle();
+  test_probe_cluster_delete();
   test_rehash_alloc_failure_keeps_table_consistent();
   test_seed_preserved_across_rehash();
   test_hash_mix_vectors();
